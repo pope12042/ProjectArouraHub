@@ -1,122 +1,83 @@
--- [ AC BYPASS & METATABLE HOOKS — GUARDED ]
-local plrs = game:GetService("Players")
-local me = plrs.LocalPlayer
-
-if not game:IsLoaded() then game.Loaded:Wait() end
-
-local blockedRemotes = {
-    TeleportDetect = true, CHECKER_1 = true, CHECKER = true, GUI_CHECK = true,
-    OneMoreTime = true, checkingSPEED = true, BANREMOTE = true, PERMAIDBAN = true,
-    KICKREMOTE = true, BR_KICKPC = true, BR_KICKMOBILE = true,
-}
-
-local hasHook = type(hookmetamethod) == "function"
-local hasNewCC = type(newcclosure) == "function"
-local hasGetNamecall = type(getnamecallmethod) == "function"
-local wrap = hasNewCC and newcclosure or function(f) return f end
-
-if hasHook then
-    local old_namecall = hookmetamethod(game, "__namecall", wrap(function(self, ...)
-        local method = hasGetNamecall and getnamecallmethod() or ""
-        if self and self.Name == "MainEvent" and method == "FireServer" then
-            local args = {...}
-            if blockedRemotes[tostring(args[1])] then return end
-        end
-        return old_namecall(self, ...)
-    end))
-
-    local old_index = hookmetamethod(game, "__index", wrap(function(self, key)
-        if not checkcaller() and self and typeof(self) == "Instance" and self:IsA("Humanoid") and key == "WalkSpeed" then
-            return 16
-        end
-        return old_index(self, key)
-    end))
-
-    local old_newindex = hookmetamethod(game, "__newindex", wrap(function(self, key, value)
-        if not checkcaller() and self and typeof(self) == "Instance" and self:IsA("Humanoid") and key == "WalkSpeed" then
-            return
-        end
-        return old_newindex(self, key, value)
-    end))
-else
-    local mt = getrawmetatable and getrawmetatable(game)
-    if mt and setreadonly then
-        setreadonly(mt, false)
-        local old_nc = mt.__namecall
-        mt.__namecall = wrap(function(self, ...)
-            local method = hasGetNamecall and getnamecallmethod() or ""
-            if self and self.Name == "MainEvent" and method == "FireServer" then
-                local args = {...}
-                if blockedRemotes[tostring(args[1])] then return end
-            end
-            return old_nc(self, ...)
-        end)
-        setreadonly(mt, true)
-    end
+-- [ AC BYPASS & METATABLE HOOKS (ORIGINAL) ]
+local dahoodPID = (game.PlaceId == 2788229376)
+if not game:IsLoaded() then
+    game.Loaded:Wait()
 end
+local function executed(kickreason)
+    game:GetService("Players").LocalPlayer:Kick("[Script] " .. kickreason)
+end
+
+coroutine.wrap(function()
+    local yes, err = pcall(function()
+        local grm = getrawmetatable(game)
+        setreadonly(grm, false)
+        old__namecall1 = grm.__namecall
+        grm.__namecall = newcclosure(function(self, ...)
+            local args = {...}
+            local remoteName = tostring(args[1])
+            local blockedRemotes = {
+                TeleportDetect = true, CHECKER_1 = true, CHECKER = true, GUI_CHECK = true,
+                OneMoreTime = true, checkingSPEED = true, BANREMOTE = true, PERMAIDBAN = true,
+                KICKREMOTE = true, BR_KICKPC = true, BR_KICKMOBILE = true,
+            }
+            if blockedRemotes[remoteName] then return end
+            return old__namecall1(self, ...)
+        end)
+    end)
+    if not yes then executed("Executor not Supported: " .. tostring(err)) return end
+end)()
+
+local plrs = game:GetService("Players")
+local mt = getrawmetatable(game)
+setreadonly(mt, false)
+local oldIndex = mt.__index
+local oldNewIndex = mt.__newindex
+mt.__index = newcclosure(function(self, key)
+    if not checkcaller() and self and typeof(self) == "Instance" and self:IsA("Humanoid") and key == "WalkSpeed" then return 16 end
+    return oldIndex(self, key)
+end)
+mt.__newindex = newcclosure(function(self, key, value)
+    if not checkcaller() and self and typeof(self) == "Instance" and self:IsA("Humanoid") and key == "WalkSpeed" then return end
+    return oldNewIndex(self, key, value)
+end)
+setreadonly(mt, true)
 
 -- [ AURORA DRAW ]
 local AuroraDraw = {}
 local FONTMAP = { [0]=Enum.Font.SourceSans, [1]=Enum.Font.Arial, [2]=Enum.Font.Roboto, [3]=Enum.Font.Code, [4]=Enum.Font.GothamBold, [5]=Enum.Font.Ubuntu }
-
 local function getGui()
     if AuroraDraw._gui and AuroraDraw._gui.Parent then return AuroraDraw._gui end
     local parent = (gethui and gethui()) or game:GetService("CoreGui")
     local gui = Instance.new("ScreenGui")
-    gui.Name = "AuroraDrawCanvas"
-    gui.IgnoreGuiInset = true
-    gui.DisplayOrder = 999998
-    gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-    gui.Parent = parent
+    gui.Name = "AuroraDrawCanvas"; gui.IgnoreGuiInset = true; gui.DisplayOrder = 999998; gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling; gui.Parent = parent
     AuroraDraw._gui = gui
     return gui
 end
-
 local registry = {}
 local function track(o) registry[o] = true return o end
 local function untrack(o) registry[o] = nil end
-
-function AuroraDraw.clear()
-    for obj in pairs(registry) do pcall(function() obj:Remove() end) end
-    table.clear(registry)
-end
-
+function AuroraDraw.clear() for obj in pairs(registry) do pcall(function() obj:Remove() end) end table.clear(registry) end
 local function makeObject(frame, defaults, apply)
     local props = {}
     for k, v in pairs(defaults) do props[k] = v end
     local obj = { _frame = frame, _props = props, _apply = apply }
     apply(props, frame)
     return track(setmetatable(obj, {
-        __index = function(t, k)
-            if k == "Remove" or k == "Destroy" then
-                return function(self) untrack(self) pcall(function() self._frame:Destroy() end) end
-            end
-            return t._props[k]
-        end,
+        __index = function(t, k) if k == "Remove" or k == "Destroy" then return function(self) untrack(self) pcall(function() self._frame:Destroy() end) end end return t._props[k] end,
         __newindex = function(t, k, v) t._props[k] = v t._apply(t._props, t._frame) end,
     }))
 end
-
 local function paintEdge(f, a, b, p)
-    local d = b - a
-    local mid = (a + b) / 2
-    f.Size = UDim2.fromOffset(math.max(d.Magnitude, 1), math.max(p.Thickness, 1))
-    f.Position = UDim2.fromOffset(mid.X, mid.Y)
-    f.Rotation = math.deg(math.atan2(d.Y, d.X))
-    f.BackgroundColor3 = p.Color
-    f.BackgroundTransparency = 1 - p.Transparency
-    f.Visible = p.Visible
-    f.ZIndex = p.ZIndex
+    local d = b - a; local mid = (a + b) / 2
+    f.Size = UDim2.fromOffset(math.max(d.Magnitude, 1), math.max(p.Thickness, 1)); f.Position = UDim2.fromOffset(mid.X, mid.Y)
+    f.Rotation = math.deg(math.atan2(d.Y, d.X)); f.BackgroundColor3 = p.Color; f.BackgroundTransparency = 1 - p.Transparency; f.Visible = p.Visible; f.ZIndex = p.ZIndex
 end
-
 function AuroraDraw.Line(init)
     local frame = Instance.new("Frame"); frame.Name="AD_Line"; frame.AnchorPoint=Vector2.new(0.5,0.5); frame.BorderSizePixel=0; frame.Parent=getGui()
     local defaults = { Visible=false, From=Vector2.new(0,0), To=Vector2.new(0,0), Color=Color3.new(1,1,1), Thickness=1, Transparency=1, ZIndex=0 }
     local o = makeObject(frame, defaults, function(p,f) paintEdge(f,p.From,p.To,p) end)
-    if init then for k,v in pairs(init) do o[k]=v end end
-    return o
+    if init then for k,v in pairs(init) do o[k]=v end end return o
 end
-
 function AuroraDraw.Square(init)
     local frame = Instance.new("Frame"); frame.Name="AD_Square"; frame.BorderSizePixel=0
     local stroke = Instance.new("UIStroke"); stroke.ApplyStrokeMode=Enum.ApplyStrokeMode.Border; stroke.Parent=frame; frame.Parent=getGui()
@@ -126,10 +87,8 @@ function AuroraDraw.Square(init)
         f.BackgroundColor3=p.Color; f.BackgroundTransparency=p.Filled and (1-p.Transparency) or 1
         local s=f:FindFirstChildOfClass("UIStroke"); s.Color=p.Color; s.Thickness=p.Thickness; s.Transparency=1-p.Transparency; s.Enabled=not p.Filled
     end)
-    if init then for k,v in pairs(init) do o[k]=v end end
-    return o
+    if init then for k,v in pairs(init) do o[k]=v end end return o
 end
-
 function AuroraDraw.Circle(init)
     local frame = Instance.new("Frame"); frame.Name="AD_Circle"; frame.AnchorPoint=Vector2.new(0.5,0.5); frame.BorderSizePixel=0
     local corner = Instance.new("UICorner"); corner.CornerRadius=UDim.new(0.5,0); corner.Parent=frame
@@ -140,10 +99,8 @@ function AuroraDraw.Circle(init)
         f.BackgroundColor3=p.Color; f.BackgroundTransparency=p.Filled and (1-p.Transparency) or 1
         local s=f:FindFirstChildOfClass("UIStroke"); s.Color=p.Color; s.Thickness=p.Thickness; s.Transparency=1-p.Transparency; s.Enabled=not p.Filled
     end)
-    if init then for k,v in pairs(init) do o[k]=v end end
-    return o
+    if init then for k,v in pairs(init) do o[k]=v end end return o
 end
-
 function AuroraDraw.Text(init)
     local label = Instance.new("TextLabel"); label.Name="AD_Text"; label.BackgroundTransparency=1; label.AutomaticSize=Enum.AutomaticSize.XY
     label.Size=UDim2.new(0,0,0,0); label.TextYAlignment=Enum.TextYAlignment.Top
@@ -155,8 +112,7 @@ function AuroraDraw.Text(init)
         f.Font=(type(p.Font)=="number" and FONTMAP[p.Font]) or (typeof(p.Font)=="EnumItem" and p.Font) or Enum.Font.SourceSans; f.ZIndex=p.ZIndex
         local s=f:FindFirstChildOfClass("UIStroke"); s.Enabled=p.Outline; s.Color=p.OutlineColor; s.Transparency=1-p.Transparency
     end)
-    if init then for k,v in pairs(init) do o[k]=v end end
-    return o
+    if init then for k,v in pairs(init) do o[k]=v end end return o
 end
 
 -- [ LINORIA UI ]
@@ -167,7 +123,19 @@ local SaveManager = loadstring(game:HttpGet(repo .. "addons/SaveManager.lua"))()
 local Options = Library.Options
 local Toggles = Library.Toggles
 
-local Window = Library:CreateWindow({ Title = "ProjectAurora | Da Hood", Center = true, AutoShow = true, Resizable = true, TabPadding = 8 })
+local Window = Library:CreateWindow({
+    Title = "Project Aurora | .gg/getaurora",
+    Watermark = "rbxassetid://124796893161306",
+    Center = true,
+    AutoShow = true,
+    Resizable = true,
+    ShowCustomCursor = true,
+    UnlockMouseWhileOpen = true,
+    NotifySide = "Left",
+    TabPadding = 8,
+    MenuFadeTime = 0.35
+})
+
 local Tabs = {
     Main = Window:AddTab("Main"),
     Visuals = Window:AddTab("Visuals"),
@@ -176,47 +144,34 @@ local Tabs = {
     ["UI Settings"] = Window:AddTab("UI Settings"),
 }
 
-ThemeManager:SetLibrary(Library)
-SaveManager:SetLibrary(Library)
-SaveManager:IgnoreThemeSettings()
-SaveManager:SetIgnoreIndexes({ "MenuKeybind" })
-ThemeManager:SetFolder("ProjectAurora")
-SaveManager:SetFolder("ProjectAurora/Dahood")
-SaveManager:BuildConfigSection(Tabs["UI Settings"])
-ThemeManager:ApplyToTab(Tabs["UI Settings"])
+ThemeManager:SetLibrary(Library); SaveManager:SetLibrary(Library)
+SaveManager:IgnoreThemeSettings(); SaveManager:SetIgnoreIndexes({ "MenuKeybind" })
+ThemeManager:SetFolder("ProjectAurora"); SaveManager:SetFolder("ProjectAurora/Dahood")
+SaveManager:BuildConfigSection(Tabs["UI Settings"]); ThemeManager:ApplyToTab(Tabs["UI Settings"])
 
--- [ GUN HANDLER — DEFENSIVE SCAN ]
+-- [ GUN HANDLER ]
 local handler, oldFunc, silentAimReady = nil, nil, false
 do
     local RS = game:GetService("ReplicatedStorage")
     local target = nil
-
-    pcall(function()
-        target = RS:FindFirstChild("Modules") and RS.Modules:FindFirstChild("GunHandler")
-    end)
-
+    pcall(function() target = RS:FindFirstChild("Modules") and RS.Modules:FindFirstChild("GunHandler") end)
     if not target then
         pcall(function()
             for _, inst in ipairs(RS:GetDescendants()) do
-                if inst.Name == "GunHandler" then
-                    target = inst
-                    break
-                end
+                if inst.Name == "GunHandler" then target = inst break end
             end
         end)
     end
-
     if target then
         local ok, mod = pcall(function() return require(target) end)
         if ok and type(mod) == "table" and type(mod.getAim) == "function" then
-            handler = mod
-            oldFunc = mod.getAim
-            silentAimReady = true
+            handler = mod; oldFunc = mod.getAim; silentAimReady = true
         end
     end
 end
 
--- [ SERVICES & DATA ]
+-- [ DATA ]
+local me = plrs.LocalPlayer
 local cam = workspace.CurrentCamera
 local mouse = me:GetMouse()
 local UIS = game:GetService("UserInputService")
@@ -238,13 +193,11 @@ local Hitsounds = {
     ["Osu"]="rbxassetid://7149255551",["TF2"]="rbxassetid://138901307926331",["Slime"]="rbxassetid://6916371803",
     ["Among Us"]="rbxassetid://5700183626",["One"]="rbxassetid://7380502345",["agpa"]="rbxassetid://132463144859699"
 }
-
 local Emotes = {
     ["sleep"]="rbxassetid://10714360343",["floss"]="rbxassetid://10714340543",["hype"]="rbxassetid://10714369624",
     ["china dance"]="rbxassetid://112134517351163",["aura idle"]="rbxassetid://131556235813350",["headless basketball"]="rbxassetid://71379317586292",
     ["aura farming"]="rbxassetid://119737281881349",["sturdy"]="rbxassetid://95578613077512",["ramge"]="rbxassetid://104322051945322"
 }
-
 local Fonts = { ["SourceSans"]=0, ["Arial"]=1, ["Roboto"]=2, ["Code"]=3, ["GothamBold"]=4, ["Ubuntu"]=5 }
 
 -- [ UI ELEMENTS ]
@@ -262,15 +215,13 @@ MainRight:AddSlider("SilentFOV", { Text = "Silent FOV", Default = 150, Min = 10,
 MainRight:AddSlider("SilentHitChance", { Text = "Hit Chance %", Default = 100, Min = 0, Max = 100, Rounding = 0 })
 MainRight:AddDropdown("SilentPart", { Values = {"Head","HumanoidRootPart","Torso"}, Default = 1, Text = "Hit Part" })
 MainRight:AddToggle("SilentTeamCheck", { Text = "Team Check" })
-if not silentAimReady then
-    MainRight:AddLabel("WARNING: GunHandler not found, silent aim disabled", true)
-end
+if not silentAimReady then MainRight:AddLabel("WARNING: GunHandler not found", true) end
 
 local MainLeft2 = Tabs.Main:AddLeftGroupbox("Ragebot & Rapid")
 MainLeft2:AddToggle("RagebotEnabled", { Text = "Enable Ragebot" })
 MainLeft2:AddSlider("VoidTime", { Text = "Void Time", Default = 0.5, Min = 0, Max = 1, Rounding = 2 })
 MainLeft2:AddSlider("AttackTime", { Text = "Attack Time", Default = 0.5, Min = 0, Max = 1, Rounding = 2 })
-MainLeft2:AddDropdown("RagebotTextType", { Values = {"Ragebot Status","Ammo","Max Ammo"}, Multi = true, Text = "Status Text" })
+MainLeft2:AddDropdown("RagebotTextType", { Values = {"Ragebot Status","Ammo","Max Ammo"}, Multi = true, AllowNull = true, Text = "Status Text" })
 MainLeft2:AddDropdown("StatusFont", { Values = {"SourceSans","Arial","Roboto","Code","GothamBold","Ubuntu"}, Default = 1, Text = "Status Font" })
 MainLeft2:AddSlider("StatusSize", { Text = "Status Size", Default = 16, Min = 8, Max = 40, Rounding = 0 })
 MainLeft2:AddSlider("StatusX", { Text = "Status X", Default = 50, Min = 0, Max = 1000, Rounding = 0 })
@@ -281,116 +232,113 @@ MainLeft2:AddSlider("RapidCooldown", { Text = "Shoot Cooldown", Default = 0.1, M
 MainLeft2:AddToggle("NoWalkAnims", { Text = "No Walking Anims" })
 
 local VisLeft = Tabs.Visuals:AddLeftGroupbox("ESP Elements")
-VisLeft:AddToggle("ESPName", { Text = "Name" })
-VisLeft:AddToggle("ESPBox", { Text = "Box" })
-VisLeft:AddToggle("ESPHealth", { Text = "Health Bar" })
-VisLeft:AddToggle("ESPDistance", { Text = "Distance" })
-VisLeft:AddToggle("ESPTracers", { Text = "Tracers" })
-VisLeft:AddToggle("ESPTeamCheck", { Text = "Team Check" })
+VisLeft:AddToggle("ESPName", { Text = "Name" }); VisLeft:AddToggle("ESPBox", { Text = "Box" })
+VisLeft:AddToggle("ESPHealth", { Text = "Health Bar" }); VisLeft:AddToggle("ESPDistance", { Text = "Distance" })
+VisLeft:AddToggle("ESPTracers", { Text = "Tracers" }); VisLeft:AddToggle("ESPTeamCheck", { Text = "Team Check" })
 
-local VisColors = Tabs.Visuals:AddRightGroupbox("ESP Gradients (3 Colors)")
+local VisColors = Tabs.Visuals:AddRightGroupbox("ESP Gradients")
 VisColors:AddLabel("Box"):AddColorPicker("BoxC1", {Default=Color3.new(1,0,0)}):AddColorPicker("BoxC2", {Default=Color3.new(0,1,0)}):AddColorPicker("BoxC3", {Default=Color3.new(0,0,1)})
 VisColors:AddLabel("Name"):AddColorPicker("NameC1", {Default=Color3.new(1,1,1)}):AddColorPicker("NameC2", {Default=Color3.new(1,1,1)}):AddColorPicker("NameC3", {Default=Color3.new(1,1,1)})
 VisColors:AddLabel("Distance"):AddColorPicker("DistC1", {Default=Color3.new(1,1,1)}):AddColorPicker("DistC2", {Default=Color3.new(1,1,1)}):AddColorPicker("DistC3", {Default=Color3.new(1,1,1)})
 VisColors:AddLabel("Tracers"):AddColorPicker("TracerC1", {Default=Color3.new(1,1,1)}):AddColorPicker("TracerC2", {Default=Color3.new(1,1,1)}):AddColorPicker("TracerC3", {Default=Color3.new(1,1,1)})
 
-local VisFOV = Tabs.Visuals:AddLeftGroupbox("FOV Settings")
-VisFOV:AddToggle("AimbotSpin", { Text = "Aimbot FOV Spin" })
-VisFOV:AddSlider("AimbotSpinSpeed", { Text = "Aimbot Spin Speed", Default = 1, Min = 0.1, Max = 10, Rounding = 1 })
-VisFOV:AddDropdown("AimbotFOVFollow", { Values = {"Mouse","Follow Gun Tip","Follow Target"}, Default = 1, Text = "Aimbot FOV Follow" })
-VisFOV:AddToggle("SilentSpin", { Text = "Silent FOV Spin" })
-VisFOV:AddSlider("SilentSpinSpeed", { Text = "Silent Spin Speed", Default = 1, Min = 0.1, Max = 10, Rounding = 1 })
-VisFOV:AddDropdown("SilentFOVFollow", { Values = {"Mouse","Follow Gun Tip","Follow Target"}, Default = 1, Text = "Silent FOV Follow" })
-VisFOV:AddLabel("FOV Fill Gradient"):AddColorPicker("FOVC1", {Default=Color3.new(1,0,0)}):AddColorPicker("FOVC2", {Default=Color3.new(0,1,0)}):AddColorPicker("FOVC3", {Default=Color3.new(0,0,1)})
+local VisFOV = Tabs.Visuals:AddLeftGroupbox("FOV")
+VisFOV:AddToggle("AimbotSpin", { Text = "Aimbot Spin" }); VisFOV:AddSlider("AimbotSpinSpeed", { Text = "Aimbot Speed", Default = 1, Min = 0.1, Max = 10, Rounding = 1 })
+VisFOV:AddDropdown("AimbotFOVFollow", { Values = {"Mouse","Follow Gun Tip","Follow Target"}, Default = 1, Text = "Aimbot Follow" })
+VisFOV:AddToggle("SilentSpin", { Text = "Silent Spin" }); VisFOV:AddSlider("SilentSpinSpeed", { Text = "Silent Speed", Default = 1, Min = 0.1, Max = 10, Rounding = 1 })
+VisFOV:AddDropdown("SilentFOVFollow", { Values = {"Mouse","Follow Gun Tip","Follow Target"}, Default = 1, Text = "Silent Follow" })
+VisFOV:AddLabel("FOV Fill"):AddColorPicker("FOVC1", {Default=Color3.new(1,0,0)}):AddColorPicker("FOVC2", {Default=Color3.new(0,1,0)}):AddColorPicker("FOVC3", {Default=Color3.new(0,0,1)})
 
 local VisChams = Tabs.Visuals:AddRightGroupbox("Chams & Positions")
 VisChams:AddToggle("GunChams", { Text = "Gun Chams" })
 VisChams:AddLabel("Gun Filled"):AddColorPicker("GunChamFill", {Default=Color3.new(1,0,1)})
 VisChams:AddLabel("Gun Outline"):AddColorPicker("GunChamOut", {Default=Color3.new(1,1,1)})
-VisChams:AddToggle("ShowServerPos", { Text = "Show Server Position" })
-VisChams:AddLabel("Server Pos Color"):AddColorPicker("ServerPosColor", {Default=Color3.new(1,0,0)})
+VisChams:AddToggle("ShowServerPos", { Text = "Server Position" })
+VisChams:AddLabel("Server Color"):AddColorPicker("ServerPosColor", {Default=Color3.new(1,0,0)})
 
 local WorldLeft = Tabs.World:AddLeftGroupbox("Lighting")
 WorldLeft:AddToggle("ColorCorrection", { Text = "Color Correction" })
+WorldLeft:AddLabel("CC Tint"):AddColorPicker("CCTint", {Default=Color3.new(1,1,1)})
 WorldLeft:AddToggle("Bloom", { Text = "Bloom" })
-WorldLeft:AddToggle("FogEnabled", { Text = "Enable Fog" })
-WorldLeft:AddSlider("FogDistance", { Text = "Fog End", Default = 1000, Min = 100, Max = 5000, Rounding = 0 })
+WorldLeft:AddToggle("FogEnabled", { Text = "Enable Fog" }); WorldLeft:AddSlider("FogDistance", { Text = "Fog End", Default = 1000, Min = 100, Max = 5000, Rounding = 0 })
 WorldLeft:AddLabel("Fog Color"):AddColorPicker("FogColor", {Default=Color3.new(0.5,0.5,0.5)})
 
 local WorldRight = Tabs.World:AddRightGroupbox("Effects")
 WorldRight:AddToggle("JumpCircles", { Text = "Jump Circles" })
 WorldRight:AddLabel("Circle Color"):AddColorPicker("JumpCircleColor", {Default=Color3.new(1,1,1)})
-WorldRight:AddSlider("CircleRadius", { Text = "Max Radius", Default = 50, Min = 10, Max = 200, Rounding = 0 })
+WorldRight:AddSlider("CircleRadius", { Text = "Radius", Default = 50, Min = 10, Max = 200, Rounding = 0 })
 
 local MiscLeft = Tabs.Misc:AddLeftGroupbox("Player")
-MiscLeft:AddSlider("SpeedChanger", { Text = "WalkSpeed", Default = 16, Min = 16, Max = 500, Rounding = 0 })
-MiscLeft:AddSlider("JumpPower", { Text = "JumpPower", Default = 50, Min = 50, Max = 500, Rounding = 0 })
+MiscLeft:AddSlider("SpeedChanger", { Text = "WalkSpeed (CFrame)", Default = 16, Min = 0, Max = 500, Rounding = 0 })
+MiscLeft:AddSlider("JumpPower", { Text = "JumpPower (CFrame)", Default = 50, Min = 0, Max = 500, Rounding = 0 })
+MiscLeft:AddButton({
+    Text = "Unstuck (TP to safe ground)",
+    Func = function()
+        local root = me.Character and me.Character:FindFirstChild("HumanoidRootPart")
+        if root then
+            root.CFrame = lastSafeCF or getSpawnCF()
+            pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
+        end
+    end,
+    Tooltip = "Teleport back to last safe grounded position"
+})
 
 local MiscRight = Tabs.Misc:AddRightGroupbox("Hit Sounds & Notifs")
-local soundValues = {}
-for k in pairs(Hitsounds) do table.insert(soundValues, k) end
-table.sort(soundValues)
+local soundValues = {}; for k in pairs(Hitsounds) do table.insert(soundValues, k) end; table.sort(soundValues)
 MiscRight:AddDropdown("HitSound", { Values = soundValues, Default = 1, Text = "Hit Sound" })
 MiscRight:AddSlider("HitSoundVol", { Text = "Volume", Default = 1, Min = 0, Max = 10, Rounding = 1 })
 MiscRight:AddToggle("HitNotifs", { Text = "Hit Notifications" })
 MiscRight:AddInput("CustomHitText", { Text = "Custom Hit Text", Default = "{plr} hit {part} for {dmg}", Finished = true })
 MiscRight:AddToggle("HitTextEnable", { Text = "Hit Text (3D)" })
 MiscRight:AddDropdown("HitFont", { Values = {"SourceSans","Arial","Roboto","Code","GothamBold","Ubuntu"}, Default = 1, Text = "Hit Font" })
-MiscRight:AddSlider("HitTextSize", { Text = "Hit Text Max Size", Default = 30, Min = 10, Max = 60, Rounding = 0 })
-MiscRight:AddLabel("Hit Text Gradient"):AddColorPicker("HitC1", {Default=Color3.new(1,0,0)}):AddColorPicker("HitC2", {Default=Color3.new(1,1,1)})
+MiscRight:AddSlider("HitTextSize", { Text = "Max Size", Default = 30, Min = 10, Max = 60, Rounding = 0 })
+MiscRight:AddLabel("Hit Gradient"):AddColorPicker("HitC1", {Default=Color3.new(1,0,0)}):AddColorPicker("HitC2", {Default=Color3.new(1,1,1)})
 
 local MiscLeft2 = Tabs.Misc:AddLeftGroupbox("Auras & Emotes")
 MiscLeft2:AddDropdown("Auras", { Values = {"None","China Hat"}, Default = 1, Text = "Auras" })
-MiscLeft2:AddLabel("China Hat Color"):AddColorPicker("ChinaHatColor", {Default=Color3.new(1,0,0)})
-local emoteValues = {"None"}
-for k in pairs(Emotes) do table.insert(emoteValues, k) end
-table.insert(emoteValues, "Custom")
+MiscLeft2:AddLabel("Hat Color"):AddColorPicker("ChinaHatColor", {Default=Color3.new(1,0,0)})
+local emoteValues = {"None"}; for k in pairs(Emotes) do table.insert(emoteValues, k) end; table.insert(emoteValues, "Custom")
 MiscLeft2:AddDropdown("EmotePlayer", { Values = emoteValues, Default = 1, Text = "Emote" })
-MiscLeft2:AddToggle("AllowEmoteWalk", { Text = "Allow Emote While Walking" })
+MiscLeft2:AddToggle("AllowEmoteWalk", { Text = "Walk with Emote" })
 
--- [ RUNTIME OBJECTS ]
+-- [ RUNTIME ]
 local espObjects = {}
-local serverPosPart = Instance.new("Part")
-serverPosPart.Anchored = true
-serverPosPart.CanCollide = false
-serverPosPart.Transparency = 1
-serverPosPart.Size = Vector3.new(2,5,1)
-serverPosPart.Material = Enum.Material.Neon
-serverPosPart.Parent = workspace
+local lastSafeCF = nil
+local voided = false
+local preVoidCF = nil
 
+local function getSpawnCF()
+    for _, s in pairs(workspace:GetDescendants()) do
+        if s:IsA("SpawnLocation") then return s.CFrame + Vector3.new(0, 5, 0) end
+    end
+    return CFrame.new(0, 100, 0)
+end
+
+local serverPosPart = Instance.new("Part"); serverPosPart.Anchored=true; serverPosPart.CanCollide=false; serverPosPart.Transparency=1; serverPosPart.Size=Vector3.new(2,5,1); serverPosPart.Material=Enum.Material.Neon; serverPosPart.Parent=workspace
 local aimbotFOVCircle = AuroraDraw.Circle({Filled = true, Transparency = 0.8, Thickness = 2})
 local silentFOVCircle = AuroraDraw.Circle({Filled = true, Transparency = 0.8, Thickness = 2})
 local statusText = AuroraDraw.Text({Outline = true, Transparency = 0})
-local statusGrad = Instance.new("UIGradient")
-statusGrad.Rotation = 90
-statusGrad.Parent = statusText._frame
+local statusGrad = Instance.new("UIGradient"); statusGrad.Rotation = 90; statusGrad.Parent = statusText._frame
+local chinaHat = Instance.new("Part"); chinaHat.Shape=Enum.PartType.Cylinder; chinaHat.Material=Enum.Material.Neon; chinaHat.Transparency=1; chinaHat.Size=Vector3.new(0.2,2,2); chinaHat.CanCollide=false; chinaHat.Anchored=true; chinaHat.Parent=workspace
+local chinaHatWeld = Instance.new("WeldConstraint"); chinaHatWeld.Part0=chinaHat; chinaHatWeld.Parent=chinaHat
 
-local chinaHat = Instance.new("Part")
-chinaHat.Shape = Enum.PartType.Cylinder
-chinaHat.Material = Enum.Material.Neon
-chinaHat.Transparency = 1
-chinaHat.Size = Vector3.new(0.2, 2, 2)
-chinaHat.CanCollide = false
-chinaHat.Anchored = true
-chinaHat.Parent = workspace
-local chinaHatWeld = Instance.new("WeldConstraint")
-chinaHatWeld.Part0 = chinaHat
-chinaHatWeld.Parent = chinaHat
+-- restore immediately if ragebot toggled off mid-void
+Toggles.RagebotEnabled:OnChanged(function()
+    if not Toggles.RagebotEnabled.Value and voided and preVoidCF then
+        local root = me.Character and me.Character:FindFirstChild("HumanoidRootPart")
+        if root then
+            root.CFrame = preVoidCF
+            pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
+        end
+        voided = false
+    end
+end)
 
--- [ HELPERS ]
 local function applyGradient(obj, c1, c2, c3)
     if not obj or not obj._frame then return end
-    local grad = obj._frame:FindFirstChildOfClass("UIGradient")
-    if not grad then
-        grad = Instance.new("UIGradient")
-        grad.Rotation = 90
-        grad.Parent = obj._frame
-    end
-    grad.Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, c1),
-        ColorSequenceKeypoint.new(0.5, c2),
-        ColorSequenceKeypoint.new(1, c3)
-    })
+    local grad = obj._frame:FindFirstChildOfClass("UIGradient") or Instance.new("UIGradient", obj._frame)
+    grad.Rotation = 90
+    grad.Color = ColorSequence.new({ColorSequenceKeypoint.new(0, c1), ColorSequenceKeypoint.new(0.5, c2), ColorSequenceKeypoint.new(1, c3)})
 end
 
 local function getClosestAim(partName, teamCheck, fov)
@@ -404,10 +352,7 @@ local function getClosestAim(partName, teamCheck, fov)
                     local screenPos, onScreen = cam:WorldToScreenPoint(part.Position)
                     if onScreen then
                         local dist = (Vector2.new(screenPos.X, screenPos.Y) - mousePos).Magnitude
-                        if dist < bestDist then
-                            bestDist = dist
-                            best = part
-                        end
+                        if dist < bestDist then bestDist = dist; best = part end
                     end
                 end
             end
@@ -416,15 +361,12 @@ local function getClosestAim(partName, teamCheck, fov)
     return best
 end
 
--- [ SILENT AIM HOOK ]
 if silentAimReady and handler and oldFunc then
     handler.getAim = function(origin, maxDist)
         if Toggles.SilentEnabled and Toggles.SilentEnabled.Value then
             if math.random(1, 100) <= Options.SilentHitChance.Value then
                 local target = getClosestAim(Options.SilentPart.Value, Toggles.SilentTeamCheck.Value, Options.SilentFOV.Value)
-                if target then
-                    return (target.Position - origin).Unit, math.min((target.Position - origin).Magnitude, maxDist or 200)
-                end
+                if target then return (target.Position - origin).Unit, math.min((target.Position - origin).Magnitude, maxDist or 200) end
             end
         end
         return oldFunc(origin, maxDist)
@@ -438,40 +380,81 @@ UIS.InputBegan:Connect(function(inp)
         local char = me.Character
         if char then
             local weapon = nil
-            for _, obj in next, char:GetChildren() do
-                if obj:IsA("Tool") and obj:FindFirstChild("Ammo") then weapon = obj break end
-            end
+            for _, obj in next, char:GetChildren() do if obj:IsA("Tool") and obj:FindFirstChild("Ammo") then weapon = obj break end end
             if weapon and not getgenv().shooting then
                 getgenv().shooting = true
-                task.spawn(function()
-                    while getgenv().shooting do
-                        pcall(function() weapon:Activate() end)
-                        task.wait(Options.RapidCooldown.Value)
-                    end
-                end)
+                task.spawn(function() while getgenv().shooting do pcall(function() weapon:Activate() end) task.wait(Options.RapidCooldown.Value) end end)
             end
         end
     end
 end)
-UIS.InputEnded:Connect(function(inp)
-    if inp.UserInputType == Enum.UserInputType.MouseButton1 then
-        getgenv().shooting = false
+UIS.InputEnded:Connect(function(inp) if inp.UserInputType == Enum.UserInputType.MouseButton1 then getgenv().shooting = false end end)
+
+-- [ RAGEBOT DESYNC — guaranteed restore ]
+task.spawn(function()
+    while task.wait(0.05) do
+        if Toggles.RagebotEnabled.Value and me.Character and me.Character:FindFirstChild("HumanoidRootPart") then
+            local root = me.Character.HumanoidRootPart
+            if not voided then
+                preVoidCF = root.CFrame
+                voided = true
+                root.CFrame = CFrame.new(0, -500, 0)
+            end
+            task.wait(Options.VoidTime.Value)
+            if Toggles.RagebotEnabled.Value then
+                if voided and preVoidCF then
+                    root.CFrame = preVoidCF
+                    pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
+                    voided = false
+                end
+                local tool = me.Character and me.Character:FindFirstChildWhichIsA("Tool")
+                if tool then pcall(function() tool:Activate() end) end
+                task.wait(Options.AttackTime.Value)
+            end
+        else
+            task.wait(0.1)
+        end
     end
 end)
 
--- [ RAGEBOT LOOP ]
+-- [ VOID RECOVERY WATCHER ]
 task.spawn(function()
-    while task.wait(0.1) do
-        if Toggles.RagebotEnabled.Value and me.Character and me.Character:FindFirstChild("HumanoidRootPart") then
-            local root = me.Character.HumanoidRootPart
-            local realCF = root.CFrame
-            root.CFrame = CFrame.new(0, -500, 0)
-            task.wait(Options.VoidTime.Value)
-            if root and root.Parent then root.CFrame = realCF end
-            local tool = me.Character and me.Character:FindFirstChildWhichIsA("Tool")
-            if tool then pcall(function() tool:Activate() end) end
-            task.wait(Options.AttackTime.Value)
+    while task.wait(0.5) do
+        local root = me.Character and me.Character:FindFirstChild("HumanoidRootPart")
+        local hum = me.Character and me.Character:FindFirstChild("Humanoid")
+        if root and hum and hum.Health > 0 and not voided and root.Position.Y < -100 then
+            root.CFrame = lastSafeCF or getSpawnCF()
+            pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
         end
+    end
+end)
+
+-- [ CFRAME JUMP BOOST ]
+local function jumpBoost(extra)
+    local root = me.Character and me.Character:FindFirstChild("HumanoidRootPart")
+    if not root or extra <= 0 then return end
+    task.spawn(function()
+        local vel = extra
+        local t = 0
+        while t < 0.6 and vel > 0 and root and root.Parent do
+            local dt2 = task.wait()
+            t = t + dt2
+            vel = vel - (workspace.Gravity * dt2)
+            if vel > 0 then
+                root.CFrame = root.CFrame + Vector3.new(0, vel * dt2, 0)
+            else
+                break
+            end
+        end
+    end)
+end
+
+UIS.JumpRequest:Connect(function()
+    local hum = me.Character and me.Character:FindFirstChild("Humanoid")
+    if hum and hum.FloorMaterial ~= Enum.Material.Air then
+        local jp = Options.JumpPower.Value
+        hum.JumpPower = math.min(jp, 50)
+        jumpBoost(jp - 50)
     end
 end)
 
@@ -479,98 +462,81 @@ end)
 local spinAngle = 0
 RunService.RenderStepped:Connect(function(dt)
     spinAngle = spinAngle + dt
+    local root = me.Character and me.Character:FindFirstChild("HumanoidRootPart")
+    local hum = me.Character and me.Character:FindFirstChild("Humanoid")
 
-    -- server pos
-    if me.Character and me.Character:FindFirstChild("HumanoidRootPart") then
-        serverPosPart.CFrame = me.Character.HumanoidRootPart.CFrame
+    -- safe position memory + CFrame speed
+    if root and hum and hum.Health > 0 then
+        if not voided and hum.FloorMaterial ~= Enum.Material.Air and root.Position.Y > -50 then
+            lastSafeCF = root.CFrame
+        end
+        if not voided then
+            local speed = Options.SpeedChanger.Value
+            local md = hum.MoveDirection
+            if md.Magnitude > 0 then
+                local delta = (speed - 16) * dt
+                if delta ~= 0 then
+                    root.CFrame = root.CFrame + md * delta
+                end
+            end
+        end
+    end
+
+    if root then
+        serverPosPart.CFrame = root.CFrame
         serverPosPart.Color = Options.ServerPosColor.Value
         serverPosPart.Transparency = Toggles.ShowServerPos and Toggles.ShowServerPos.Value and 0.5 or 1
     end
 
-    -- gun chams
     if me.Character then
         for _, tool in pairs(me.Character:GetChildren()) do
             if tool:IsA("Tool") then
                 local hl = tool:FindFirstChildOfClass("Highlight")
                 if Toggles.GunChams.Value then
                     if not hl then hl = Instance.new("Highlight"); hl.Parent = tool end
-                    hl.FillColor = Options.GunChamFill.Value
-                    hl.OutlineColor = Options.GunChamOut.Value
-                    hl.Enabled = true
-                elseif hl then
-                    hl.Enabled = false
-                end
+                    hl.FillColor = Options.GunChamFill.Value; hl.OutlineColor = Options.GunChamOut.Value; hl.Enabled = true
+                elseif hl then hl.Enabled = false end
             end
         end
     end
-
-    -- china hat
     if me.Character and me.Character:FindFirstChild("Head") then
         chinaHatWeld.Part1 = me.Character.Head
         chinaHat.CFrame = me.Character.Head.CFrame * CFrame.Angles(0,0,math.rad(90)) * CFrame.new(0,0.5,0)
         chinaHat.Color = Options.ChinaHatColor.Value
         chinaHat.Transparency = Options.Auras.Value == "China Hat" and 0.5 or 1
     end
-
-    -- no walk anims
-    if Toggles.NoWalkAnims.Value and me.Character and me.Character:FindFirstChild("Humanoid") then
-        local anim = me.Character.Humanoid:FindFirstChild("Animator")
-        if anim then
-            for _, track in pairs(anim:GetPlayingAnimationTracks()) do
-                if track.Animation and track.Animation.Name:lower():find("walk") then track:Stop() end
-            end
-        end
+    if Toggles.NoWalkAnims.Value and hum then
+        local anim = hum:FindFirstChild("Animator")
+        if anim then for _, track in pairs(anim:GetPlayingAnimationTracks()) do if track.Animation and track.Animation.Name:lower():find("walk") then track:Stop() end end end
     end
 
-    -- speed / jump
-    if me.Character and me.Character:FindFirstChild("Humanoid") then
-        me.Character.Humanoid.WalkSpeed = Options.SpeedChanger.Value
-        me.Character.Humanoid.JumpPower = Options.JumpPower.Value
-    end
-
-    -- FOV circles
     local function updateFOV(circle, toggle, radius, spin, spinSpeed, followMode)
         if toggle.Value then
-            circle.Visible = true
-            circle.Radius = radius.Value
+            circle.Visible = true; circle.Radius = radius.Value
             applyGradient(circle, Options.FOVC1.Value, Options.FOVC2.Value, Options.FOVC3.Value)
             local pos = Vector2.new(mouse.X, mouse.Y)
             if followMode.Value == "Follow Gun Tip" and me.Character then
                 local tool = me.Character:FindFirstChildWhichIsA("Tool")
-                if tool and tool:FindFirstChild("Muzzle") then
-                    local p, vis = cam:WorldToScreenPoint(tool.Muzzle.Position)
-                    if vis then pos = Vector2.new(p.X, p.Y) end
-                end
+                if tool and tool:FindFirstChild("Muzzle") then local p, vis = cam:WorldToScreenPoint(tool.Muzzle.Position) if vis then pos = Vector2.new(p.X, p.Y) end end
             elseif followMode.Value == "Follow Target" then
                 local target = getClosestAim("Head", false, 1000)
-                if target then
-                    local p, vis = cam:WorldToScreenPoint(target.Position)
-                    if vis then pos = Vector2.new(p.X, p.Y) end
-                end
+                if target then local p, vis = cam:WorldToScreenPoint(target.Position) if vis then pos = Vector2.new(p.X, p.Y) end end
             end
             circle.Position = pos
             if spin.Value then circle._frame.Rotation = spinAngle * spinSpeed.Value * 50 end
-        else
-            circle.Visible = false
-        end
+        else circle.Visible = false end
     end
     updateFOV(aimbotFOVCircle, Toggles.AimbotFOV, Options.AimbotFOVRadius, Toggles.AimbotSpin, Options.AimbotSpinSpeed, Options.AimbotFOVFollow)
     updateFOV(silentFOVCircle, Toggles.SilentEnabled, Options.SilentFOV, Toggles.SilentSpin, Options.SilentSpinSpeed, Options.SilentFOVFollow)
 
-    -- ESP
     for _, plr in pairs(plrs:GetPlayers()) do
         if plr ~= me and plr.Character then
             local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
-            local hum = plr.Character:FindFirstChild("Humanoid")
-            if hrp and hum and hum.Health > 0 then
+            local phum = plr.Character:FindFirstChild("Humanoid")
+            if hrp and phum and phum.Health > 0 then
                 local screenPos, onScreen = cam:WorldToScreenPoint(hrp.Position)
                 if not espObjects[plr.Name] then
-                    espObjects[plr.Name] = {
-                        Box = AuroraDraw.Square({Thickness=1}),
-                        Name = AuroraDraw.Text({Size=14, Center=true, Outline=true}),
-                        Dist = AuroraDraw.Text({Size=12, Center=true, Outline=true}),
-                        Tracer = AuroraDraw.Line({Thickness=1})
-                    }
+                    espObjects[plr.Name] = { Box = AuroraDraw.Square({Thickness=1}), Name = AuroraDraw.Text({Size=14, Center=true, Outline=true}), Dist = AuroraDraw.Text({Size=12, Center=true, Outline=true}), Tracer = AuroraDraw.Line({Thickness=1}) }
                     applyGradient(espObjects[plr.Name].Box, Options.BoxC1.Value, Options.BoxC2.Value, Options.BoxC3.Value)
                     applyGradient(espObjects[plr.Name].Name, Options.NameC1.Value, Options.NameC2.Value, Options.NameC3.Value)
                     applyGradient(espObjects[plr.Name].Dist, Options.DistC1.Value, Options.DistC2.Value, Options.DistC3.Value)
@@ -583,136 +549,5 @@ RunService.RenderStepped:Connect(function(dt)
                     local bot = cam:WorldToScreenPoint(hrp.Position - Vector3.new(0,3,0))
                     local height = math.abs(top.Y - bot.Y)
                     local width = height * 0.6
-                    objs.Box.Visible = Toggles.ESPBox.Value
-                    objs.Box.Position = Vector2.new(screenPos.X - width/2, screenPos.Y - height/2)
-                    objs.Box.Size = Vector2.new(width, height)
-                    objs.Name.Visible = Toggles.ESPName.Value
-                    objs.Name.Text = plr.Name
-                    objs.Name.Position = Vector2.new(screenPos.X, screenPos.Y - height/2 - 15)
-                    objs.Dist.Visible = Toggles.ESPDistance.Value
-                    objs.Dist.Text = math.floor((hrp.Position - cam.CFrame.Position).Magnitude) .. "m"
-                    objs.Dist.Position = Vector2.new(screenPos.X, screenPos.Y + height/2 + 5)
-                    objs.Tracer.Visible = Toggles.ESPTracers.Value
-                    objs.Tracer.From = Vector2.new(cam.ViewportSize.X/2, cam.ViewportSize.Y)
-                    objs.Tracer.To = Vector2.new(screenPos.X, screenPos.Y)
-                else
-                    for _, obj in pairs(objs) do obj.Visible = false end
-                end
-            elseif espObjects[plr.Name] then
-                for _, obj in pairs(espObjects[plr.Name]) do obj.Visible = false end
-            end
-        elseif espObjects[plr.Name] then
-            for _, obj in pairs(espObjects[plr.Name]) do obj.Visible = false end
-        end
-    end
-
-    -- status text
-    local textTypes = Options.RagebotTextType.Value or {}
-    if Toggles.RagebotEnabled.Value or textTypes["Ragebot Status"] or textTypes["Ammo"] then
-        statusText.Visible = true
-        statusText.Position = Vector2.new(Options.StatusX.Value, Options.StatusY.Value)
-        statusText.Size = Options.StatusSize.Value
-        statusText.Font = Fonts[Options.StatusFont.Value] or 0
-        statusGrad.Color = ColorSequence.new({
-            ColorSequenceKeypoint.new(0, Options.StatusColor1.Value),
-            ColorSequenceKeypoint.new(1, Options.StatusColor2.Value)
-        })
-        local txt = ""
-        if textTypes["Ragebot Status"] then
-            txt = Toggles.RagebotEnabled.Value and "void : spamming..." or "ragebot : void"
-        end
-        local tool = me.Character and me.Character:FindFirstChildWhichIsA("Tool")
-        if tool and textTypes["Ammo"] then
-            local ammo = tool:FindFirstChild("Ammo") or tool:FindFirstChild("Clip")
-            local maxAmmo = tool:FindFirstChild("MaxAmmo") or tool:FindFirstChild("ClipSize")
-            if ammo then
-                local aStr = tostring(ammo.Value)
-                if textTypes["Max Ammo"] and maxAmmo then aStr = aStr .. "/" .. tostring(maxAmmo.Value) end
-                txt = txt .. "\n" .. aStr
-            end
-        end
-        statusText.Text = txt
-    else
-        statusText.Visible = false
-    end
-end)
-
--- [ LIGHTING ]
-local Lighting = game:GetService("Lighting")
-RunService.Heartbeat:Connect(function()
-    if Toggles.ColorCorrection.Value then
-        local cc = Lighting:FindFirstChild("AuroraCC") or Instance.new("ColorCorrectionEffect", Lighting)
-        cc.Name = "AuroraCC"; cc.Enabled = true
-    else
-        local cc = Lighting:FindFirstChild("AuroraCC"); if cc then cc.Enabled = false end
-    end
-    if Toggles.Bloom.Value then
-        local bl = Lighting:FindFirstChild("AuroraBloom") or Instance.new("BloomEffect", Lighting)
-        bl.Name = "AuroraBloom"; bl.Enabled = true
-    else
-        local bl = Lighting:FindFirstChild("AuroraBloom"); if bl then bl.Enabled = false end
-    end
-    if Toggles.FogEnabled.Value then
-        Lighting.FogEnd = Options.FogDistance.Value
-        Lighting.FogColor = Options.FogColor.Value
-        Lighting.FogStart = 0
-    else
-        Lighting.FogEnd = 100000
-    end
-end)
-
--- [ HIT SOUNDS ]
-UIS.InputBegan:Connect(function(inp)
-    if inp.UserInputType == Enum.UserInputType.MouseButton1 then
-        if Toggles.SilentEnabled.Value or Toggles.AimbotEnabled.Value then
-            local target = getClosestAim(Options.SilentPart.Value, Toggles.SilentTeamCheck.Value, Options.SilentFOV.Value)
-            if target then
-                task.delay(0.1, function()
-                    if target and target.Parent then
-                        local plr = target.Parent
-                        if Options.HitSound.Value then
-                            local sound = Instance.new("Sound")
-                            sound.SoundId = Hitsounds[Options.HitSound.Value] or Options.HitSound.Value
-                            sound.Volume = Options.HitSoundVol.Value
-                            sound.Parent = workspace.CurrentCamera
-                            sound:Play()
-                            game:GetService("Debris"):AddItem(sound, 2)
-                        end
-                        if Toggles.HitNotifs.Value then
-                            local text = Options.CustomHitText.Value
-                                :gsub("{plr}", plr.Name)
-                                :gsub("{part}", target.Name)
-                                :gsub("{dmg}", "25")
-                            Library:Notify(text, 3)
-                        end
-                    end
-                end)
-            end
-        end
-    end
-end)
-
--- [ JUMP CIRCLES ]
-UIS.JumpRequest:Connect(function()
-    if Toggles.JumpCircles.Value and me.Character and me.Character:FindFirstChild("HumanoidRootPart") then
-        local circle = AuroraDraw.Circle({Thickness = 2, Color = Options.JumpCircleColor.Value, Transparency = 0})
-        local pos = me.Character.HumanoidRootPart.Position
-        task.spawn(function()
-            for i = 1, 20 do
-                local p, vis = cam:WorldToScreenPoint(pos)
-                if vis then
-                    circle.Position = Vector2.new(p.X, p.Y)
-                    circle.Radius = Options.CircleRadius.Value * (i / 20)
-                    circle.Transparency = (i / 20)
-                end
-                task.wait(0.02)
-            end
-            if circle and circle.Remove then circle:Remove() end
-        end)
-    end
-end)
-
-Library:Notify("ProjectAurora clean build loaded.", 5)
-if not silentAimReady then
-    Library:Notify("GunHandler not found — silent aim disabled.", 5)
-end
+                    objs.Box.Visible = Toggles.ESPBox.Value; objs.Box.Position = Vector2.new(screenPos.X - width/2, screenPos.Y - height/2); objs.Box.Size = Vector2.new(width, height)
+                    objs.Name.Visible = Toggles.ESPName.Value; objs.Name.Text = plr.Name;
