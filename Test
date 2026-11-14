@@ -1,705 +1,718 @@
--- Songs Folder Library, Independent Mini Player & Smooth 3D Following Lyrics Player
-local Players = game:GetService("Players")
-local SoundService = game:GetService("SoundService")
-local HttpService = game:GetService("HttpService")
-local CoreGui = game:GetService("CoreGui")
-local RunService = game:GetService("RunService")
-local TweenService = game:GetService("TweenService")
-local localPlayer = Players.LocalPlayer
+-- [ AC BYPASS & METATABLE HOOKS — GUARDED ]
+local plrs = game:GetService("Players")
+local me = plrs.LocalPlayer
 
--- Ensure "songs" folder exists locally
-if makefolder and isfolder then
-    if not isfolder("songs") then
-        makefolder("songs")
-    end
-end
+if not game:IsLoaded() then game.Loaded:Wait() end
 
--- Create Protected GUI
-local screenGui = Instance.new("ScreenGui")
-screenGui.Name = "CustomMusicPlayerGUI"
-screenGui.ResetOnSpawn = false
-
-if syn and syn.protect_gui then
-    syn.protect_gui(screenGui)
-    screenGui.Parent = CoreGui
-elseif gethui then
-    screenGui.Parent = gethui()
-else
-    screenGui.Parent = localPlayer:WaitForChild("PlayerGui")
-end
-
--- Playlist State
-local playlist = {}
-local currentIndex = 1
-local parsedLyrics = {}
-local songStartTime = 0
-local isSyncing = false
-local currentSoundInstance = nil
-local lastDisplayedLine = ""
-local currentFont = Enum.Font.GothamBold
-
--- ==========================================
--- 3D WORLD LYRICS SETUP (Lowered + Outline + Gradient)
--- ==========================================
-local lyricsPart = Instance.new("Part")
-lyricsPart.Name = "Smooth3DLyricsPart"
-lyricsPart.Size = Vector3.new(1, 1, 1)
-lyricsPart.Transparency = 1
-lyricsPart.Anchored = true
-lyricsPart.CanCollide = false
-lyricsPart.Parent = workspace
-
-local billboard = Instance.new("BillboardGui")
-billboard.Name = "LyricsBillboard"
-billboard.Size = UDim2.new(0, 600, 0, 160)
-billboard.StudsOffset = Vector3.new(0, 1.5, 0)
-billboard.AlwaysOnTop = true
-billboard.Parent = lyricsPart
-
-local worldTextLabel = Instance.new("TextLabel")
-worldTextLabel.Name = "WorldLyricsText"
-worldTextLabel.Size = UDim2.new(1, 0, 1, 0)
-worldTextLabel.BackgroundTransparency = 1
-worldTextLabel.Font = currentFont
-worldTextLabel.Text = "🎵 Ready to play..."
-worldTextLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-worldTextLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
-worldTextLabel.TextStrokeTransparency = 0.2
-worldTextLabel.TextSize = 24
-worldTextLabel.TextWrapped = true
-worldTextLabel.TextXAlignment = Enum.TextXAlignment.Center
-worldTextLabel.TextYAlignment = Enum.TextYAlignment.Center
-worldTextLabel.Parent = billboard
-
-local textGradient = Instance.new("UIGradient")
-textGradient.Transparency = NumberSequence.new({
-    NumberSequenceKeypoint.new(0, 0.0),
-    NumberSequenceKeypoint.new(0.75, 0.0),
-    NumberSequenceKeypoint.new(1, 1.0)
-})
-textGradient.Parent = worldTextLabel
-
-RunService.RenderStepped:Connect(function(dt)
-    local char = localPlayer.Character
-    if char and char:FindFirstChild("HumanoidRootPart") then
-        local hrp = char.HumanoidRootPart
-        local targetCFrame = hrp.CFrame + (hrp.CFrame.LookVector * 5) + Vector3.new(0, 1.5, 0)
-        lyricsPart.CFrame = lyricsPart.CFrame:Lerp(targetCFrame, dt * 3)
-    end
-end)
-
-
--- ==========================================
--- BUILD MAIN UI, LIBRARY PANEL & MINI PLAYER
--- ==========================================
-
--- Main UI Frame
-local mainFrame = Instance.new("Frame")
-mainFrame.Name = "MainFrame"
-mainFrame.Size = UDim2.new(0, 480, 0, 240)
-mainFrame.Position = UDim2.new(0.5, -240, 0.5, -120)
-mainFrame.BackgroundColor3 = Color3.fromRGB(18, 18, 18)
-mainFrame.BorderSizePixel = 0
-mainFrame.Active = true
-mainFrame.Draggable = true
-mainFrame.Parent = screenGui
-Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 10)
-
--- Songs Folder Library Panel (Toggled inside Main UI)
-local libraryFrame = Instance.new("Frame")
-libraryFrame.Name = "LibraryPanel"
-libraryFrame.Size = UDim2.new(1, -20, 1, -45)
-libraryFrame.Position = UDim2.new(0, 10, 0, 35)
-libraryFrame.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
-libraryFrame.Visible = false
-libraryFrame.Parent = mainFrame
-Instance.new("UICorner", libraryFrame).CornerRadius = UDim.new(0, 8)
-
-local libScroll = Instance.new("ScrollingFrame")
-libScroll.Size = UDim2.new(1, -10, 1, -40)
-libScroll.Position = UDim2.new(0, 5, 0, 5)
-libScroll.BackgroundTransparency = 1
-libScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-libScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-libScroll.Parent = libraryFrame
-
-local libLayout = Instance.new("UIListLayout")
-libLayout.SortOrder = Enum.SortOrder.LayoutOrder
-libLayout.Padding = UDim.new(0, 4)
-libLayout.Parent = libScroll
-
--- Mini Player Frame (Independent)
-local miniFrame = Instance.new("Frame")
-miniFrame.Name = "MiniPlayer"
-miniFrame.Size = UDim2.new(0, 260, 0, 65)
-miniFrame.Position = UDim2.new(0.5, -130, 0.15, 0)
-miniFrame.BackgroundColor3 = Color3.fromRGB(18, 18, 18)
-miniFrame.BorderSizePixel = 0
-miniFrame.Active = true
-miniFrame.Draggable = true
-miniFrame.Visible = false
-miniFrame.Parent = screenGui
-Instance.new("UICorner", miniFrame).CornerRadius = UDim.new(0, 8)
-
-local miniArt = Instance.new("ImageLabel")
-miniArt.Size = UDim2.new(0, 48, 0, 48)
-miniArt.Position = UDim2.new(0, 8, 0, 8.5)
-miniArt.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
-miniArt.Image = "rbxassetid://6023426915"
-miniArt.Parent = miniFrame
-Instance.new("UICorner", miniArt).CornerRadius = UDim.new(0, 6)
-
-local miniTitle = Instance.new("TextLabel")
-miniTitle.Size = UDim2.new(1, -120, 0, 22)
-miniTitle.Position = UDim2.new(0, 62, 0, 10)
-miniTitle.BackgroundTransparency = 1
-miniTitle.Font = Enum.Font.GothamBold
-miniTitle.Text = "No Track Loaded"
-miniTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
-miniTitle.TextSize = 12
-miniTitle.TextTruncate = Enum.TextTruncate.AtEnd
-miniTitle.TextXAlignment = Enum.TextXAlignment.Left
-miniTitle.Parent = miniFrame
-
-local miniControls = Instance.new("Frame")
-miniControls.Size = UDim2.new(0, 120, 0, 24)
-miniControls.Position = UDim2.new(0, 62, 0, 32)
-miniControls.BackgroundTransparency = 1
-miniControls.Parent = miniFrame
-
-local miniPrev = Instance.new("TextButton")
-miniPrev.Size = UDim2.new(0, 24, 0, 24)
-miniPrev.Position = UDim2.new(0, 0, 0, 0)
-miniPrev.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
-miniPrev.Font = Enum.Font.GothamBold
-miniPrev.Text = "⏮"
-miniPrev.TextColor3 = Color3.fromRGB(255, 255, 255)
-miniPrev.TextSize = 10
-miniPrev.Parent = miniControls
-Instance.new("UICorner", miniPrev).CornerRadius = UDim.new(1, 0)
-
-local miniPlay = Instance.new("TextButton")
-miniPlay.Size = UDim2.new(0, 24, 0, 24)
-miniPlay.Position = UDim2.new(0, 32, 0, 0)
-miniPlay.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-miniPlay.Font = Enum.Font.GothamBold
-miniPlay.Text = "▶"
-miniPlay.TextColor3 = Color3.fromRGB(0, 0, 0)
-miniPlay.TextSize = 10
-miniPlay.Parent = miniControls
-Instance.new("UICorner", miniPlay).CornerRadius = UDim.new(1, 0)
-
-local miniNext = Instance.new("TextButton")
-miniNext.Size = UDim2.new(0, 24, 0, 24)
-miniNext.Position = UDim2.new(0, 64, 0, 0)
-miniNext.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
-miniNext.Font = Enum.Font.GothamBold
-miniNext.Text = "⏭"
-miniNext.TextColor3 = Color3.fromRGB(255, 255, 255)
-miniNext.TextSize = 10
-miniNext.Parent = miniControls
-Instance.new("UICorner", miniNext).CornerRadius = UDim.new(1, 0)
-
--- Top Bar of Main UI
-local topBar = Instance.new("Frame")
-topBar.Size = UDim2.new(1, 0, 0, 30)
-topBar.BackgroundTransparency = 1
-topBar.Parent = mainFrame
-
-local titleText = Instance.new("TextLabel")
-titleText.Size = UDim2.new(1, -40, 1, 0)
-titleText.Position = UDim2.new(0, 12, 0, 0)
-titleText.BackgroundTransparency = 1
-titleText.Font = Enum.Font.GothamBold
-titleText.Text = "🎵 Songs Folder Manager"
-titleText.TextColor3 = Color3.fromRGB(255, 255, 255)
-titleText.TextSize = 12
-titleText.TextXAlignment = Enum.TextXAlignment.Left
-titleText.Parent = topBar
-
-local closeBtn = Instance.new("TextButton")
-closeBtn.Size = UDim2.new(0, 25, 0, 25)
-closeBtn.Position = UDim2.new(1, -28, 0, 2)
-closeBtn.BackgroundTransparency = 1
-closeBtn.Font = Enum.Font.GothamBold
-closeBtn.Text = "X"
-closeBtn.TextColor3 = Color3.fromRGB(180, 180, 180)
-closeBtn.TextSize = 12
-closeBtn.Parent = topBar
-closeBtn.MouseButton1Click:Connect(function()
-    lyricsPart:Destroy()
-    screenGui:Destroy()
-end)
-
--- Main Interface Left Container (Player controls)
-local leftContainer = Instance.new("Frame")
-leftContainer.Size = UDim2.new(0, 180, 1, -30)
-leftContainer.Position = UDim2.new(0, 0, 0, 30)
-leftContainer.BackgroundTransparency = 1
-leftContainer.Parent = mainFrame
-
-local albumArt = Instance.new("ImageLabel")
-albumArt.Size = UDim2.new(0, 70, 0, 70)
-albumArt.Position = UDim2.new(0, 12, 0, 5)
-albumArt.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
-albumArt.Image = "rbxassetid://6023426915"
-albumArt.Parent = leftContainer
-Instance.new("UICorner", albumArt).CornerRadius = UDim.new(0, 6)
-
-local songTitleLabel = Instance.new("TextLabel")
-songTitleLabel.Size = UDim2.new(1, -90, 0, 20)
-songTitleLabel.Position = UDim2.new(0, 90, 0, 8)
-songTitleLabel.BackgroundTransparency = 1
-songTitleLabel.Font = Enum.Font.GothamBold
-songTitleLabel.Text = "No Track Loaded"
-songTitleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-songTitleLabel.TextSize = 13
-songTitleLabel.TextTruncate = Enum.TextTruncate.AtEnd
-songTitleLabel.TextXAlignment = Enum.TextXAlignment.Left
-songTitleLabel.Parent = leftContainer
-
-local artistLabel = Instance.new("TextLabel")
-artistLabel.Size = UDim2.new(1, -90, 0, 18)
-artistLabel.Position = UDim2.new(0, 90, 0, 28)
-artistLabel.BackgroundTransparency = 1
-artistLabel.Font = Enum.Font.Gotham
-artistLabel.Text = "Idle"
-artistLabel.TextColor3 = Color3.fromRGB(150, 150, 150)
-artistLabel.TextSize = 11
-artistLabel.TextTruncate = Enum.TextTruncate.AtEnd
-artistLabel.TextXAlignment = Enum.TextXAlignment.Left
-artistLabel.Parent = leftContainer
-
-local controlsFrame = Instance.new("Frame")
-controlsFrame.Size = UDim2.new(1, 0, 0, 30)
-controlsFrame.Position = UDim2.new(0, 0, 0, 80)
-controlsFrame.BackgroundTransparency = 1
-controlsFrame.Parent = leftContainer
-
-local prevBtn = Instance.new("TextButton")
-prevBtn.Size = UDim2.new(0, 30, 0, 30)
-prevBtn.Position = UDim2.new(0.5, -45, 0, 0)
-prevBtn.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
-prevBtn.Font = Enum.Font.GothamBold
-prevBtn.Text = "⏮"
-prevBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-prevBtn.TextSize = 12
-prevBtn.Parent = controlsFrame
-Instance.new("UICorner", prevBtn).CornerRadius = UDim.new(1, 0)
-
-local playBtn = Instance.new("TextButton")
-playBtn.Size = UDim2.new(0, 30, 0, 30)
-playBtn.Position = UDim2.new(0.5, -15, 0, 0)
-playBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-playBtn.Font = Enum.Font.GothamBold
-playBtn.Text = "▶"
-playBtn.TextColor3 = Color3.fromRGB(0, 0, 0)
-playBtn.TextSize = 12
-playBtn.Parent = controlsFrame
-Instance.new("UICorner", playBtn).CornerRadius = UDim.new(1, 0)
-
-local nextBtn = Instance.new("TextButton")
-nextBtn.Size = UDim2.new(0, 30, 0, 30)
-nextBtn.Position = UDim2.new(0.5, 15, 0, 0)
-nextBtn.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
-nextBtn.Font = Enum.Font.GothamBold
-nextBtn.Text = "⏭"
-nextBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-nextBtn.TextSize = 12
-nextBtn.Parent = controlsFrame
-Instance.new("UICorner", nextBtn).CornerRadius = UDim.new(1, 0)
-
--- Right Container (Inputs, Library Toggle & Font Selector)
-local rightContainer = Instance.new("Frame")
-rightContainer.Size = UDim2.new(1, -190, 1, -35)
-rightContainer.Position = UDim2.new(0, 185, 0, 30)
-rightContainer.BackgroundTransparency = 1
-rightContainer.Parent = mainFrame
-
-local urlInput = Instance.new("TextBox")
-urlInput.Size = UDim2.new(1, -12, 0, 22)
-urlInput.Position = UDim2.new(0, 0, 0, 2)
-urlInput.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
-urlInput.Font = Enum.Font.Gotham
-urlInput.PlaceholderText = ".mp3 Audio URL"
-urlInput.Text = ""
-urlInput.TextColor3 = Color3.fromRGB(255, 255, 255)
-urlInput.TextSize = 10
-urlInput.Parent = rightContainer
-Instance.new("UICorner", urlInput).CornerRadius = UDim.new(0, 4)
-
-local songInput = Instance.new("TextBox")
-songInput.Size = UDim2.new(1, -12, 0, 22)
-songInput.Position = UDim2.new(0, 0, 0, 28)
-songInput.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
-songInput.Font = Enum.Font.Gotham
-songInput.PlaceholderText = "Song Name"
-songInput.Text = ""
-songInput.TextColor3 = Color3.fromRGB(255, 255, 255)
-songInput.TextSize = 10
-songInput.Parent = rightContainer
-Instance.new("UICorner", songInput).CornerRadius = UDim.new(0, 4)
-
-local artistInput = Instance.new("TextBox")
-artistInput.Size = UDim2.new(1, -12, 0, 22)
-artistInput.Position = UDim2.new(0, 0, 0, 54)
-artistInput.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
-artistInput.Font = Enum.Font.Gotham
-artistInput.PlaceholderText = "Artist Name"
-artistInput.Text = ""
-artistInput.TextColor3 = Color3.fromRGB(255, 255, 255)
-artistInput.TextSize = 10
-artistInput.Parent = rightContainer
-Instance.new("UICorner", artistInput).CornerRadius = UDim.new(0, 4)
-
--- Font Selector
-local fontBtn = Instance.new("TextButton")
-fontBtn.Size = UDim2.new(0.5, -6, 0, 22)
-fontBtn.Position = UDim2.new(0, 0, 0, 80)
-fontBtn.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
-fontBtn.Font = Enum.Font.Gotham
-fontBtn.Text = "Font: Gotham ▼"
-fontBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-fontBtn.TextSize = 10
-fontBtn.Parent = rightContainer
-Instance.new("UICorner", fontBtn).CornerRadius = UDim.new(0, 4)
-
-local fontMenu = Instance.new("ScrollingFrame")
-fontMenu.Size = UDim2.new(0, 130, 0, 100)
-fontMenu.Position = UDim2.new(0, 0, 0, 104)
-fontMenu.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
-fontMenu.BorderSizePixel = 0
-fontMenu.Visible = false
-fontMenu.ZIndex = 10
-fontMenu.Parent = rightContainer
-Instance.new("UICorner", fontMenu).CornerRadius = UDim.new(0, 4)
-local fontListLayout = Instance.new("UIListLayout")
-fontListLayout.Parent = fontMenu
-
-local fontsList = {
-    {"Gotham Bold", Enum.Font.GothamBold},
-    {"Gotham", Enum.Font.Gotham},
-    {"Source Sans Bold", Enum.Font.SourceSansBold},
-    {"Fredoka One", Enum.Font.FredokaOne},
-    {"Highway", Enum.Font.Highway},
-    {"SciFi", Enum.Font.SciFi}
+local blockedRemotes = {
+    TeleportDetect = true, CHECKER_1 = true, CHECKER = true, GUI_CHECK = true,
+    OneMoreTime = true, checkingSPEED = true, BANREMOTE = true, PERMAIDBAN = true,
+    KICKREMOTE = true, BR_KICKPC = true, BR_KICKMOBILE = true,
 }
 
-for _, fData in ipairs(fontsList) do
-    local opt = Instance.new("TextButton")
-    opt.Size = UDim2.new(1, 0, 0, 20)
-    opt.BackgroundTransparency = 1
-    opt.Font = fData[2]
-    opt.Text = fData[1]
-    opt.TextColor3 = Color3.fromRGB(255, 255, 255)
-    opt.TextSize = 10
-    opt.ZIndex = 11
-    opt.Parent = fontMenu
-    
-    opt.MouseButton1Click:Connect(function()
-        currentFont = fData[2]
-        worldTextLabel.Font = currentFont
-        fontBtn.Text = "Font: " .. fData[1] .. " ▼"
-        fontMenu.Visible = false
-    end)
-end
+local hasHook = type(hookmetamethod) == "function"
+local hasNewCC = type(newcclosure) == "function"
+local hasGetNamecall = type(getnamecallmethod) == "function"
+local wrap = hasNewCC and newcclosure or function(f) return f end
 
-fontBtn.MouseButton1Click:Connect(function()
-    fontMenu.Visible = not fontMenu.Visible
-end)
-
-local loadBtn = Instance.new("TextButton")
-loadBtn.Size = UDim2.new(0.5, -6, 0, 22)
-loadBtn.Position = UDim2.new(0.5, 0, 0, 80)
-loadBtn.BackgroundColor3 = Color3.fromRGB(29, 185, 84)
-loadBtn.Font = Enum.Font.GothamBold
-loadBtn.Text = "Add & Play"
-loadBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-loadBtn.TextSize = 10
-loadBtn.Parent = rightContainer
-Instance.new("UICorner", loadBtn).CornerRadius = UDim.new(0, 4)
-
--- Toggle Songs Folder Library View Button
-local toggleLibBtn = Instance.new("TextButton")
-toggleLibBtn.Size = UDim2.new(0.5, -6, 0, 24)
-toggleLibBtn.Position = UDim2.new(0, 0, 0, 107)
-toggleLibBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
-toggleLibBtn.Font = Enum.Font.GothamBold
-toggleLibBtn.Text = "📁 Songs Folder"
-toggleLibBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-toggleLibBtn.TextSize = 10
-toggleLibBtn.Parent = rightContainer
-Instance.new("UICorner", toggleLibBtn).CornerRadius = UDim.new(0, 4)
-
--- Toggle Mini Player Button
-local toggleSmallBtn = Instance.new("TextButton")
-toggleSmallBtn.Size = UDim2.new(0.5, -6, 0, 24)
-toggleSmallBtn.Position = UDim2.new(0.5, 0, 0, 107)
-toggleSmallBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
-toggleSmallBtn.Font = Enum.Font.GothamBold
-toggleSmallBtn.Text = "Mini Player [ OFF ]"
-toggleSmallBtn.TextColor3 = Color3.fromRGB(200, 200, 200)
-toggleSmallBtn.TextSize = 10
-toggleSmallBtn.Parent = rightContainer
-Instance.new("UICorner", toggleSmallBtn).CornerRadius = UDim.new(0, 4)
-
-local isLibVisible = false
-toggleLibBtn.MouseButton1Click:Connect(function()
-    isLibVisible = not isLibVisible
-    libraryFrame.Visible = isLibVisible
-    if isLibVisible then
-        toggleLibBtn.BackgroundColor3 = Color3.fromRGB(29, 185, 84)
-    else
-        toggleLibBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
-    end
-end)
-
-local isSmallActive = false
-toggleSmallBtn.MouseButton1Click:Connect(function()
-    isSmallActive = not isSmallActive
-    if isSmallActive then
-        toggleSmallBtn.Text = "Mini Player [ ON ]"
-        toggleSmallBtn.TextColor3 = Color3.fromRGB(29, 185, 84)
-        miniFrame.Visible = true
-    else
-        toggleSmallBtn.Text = "Mini Player [ OFF ]"
-        toggleSmallBtn.TextColor3 = Color3.fromRGB(200, 200, 200)
-        miniFrame.Visible = false
-    end
-end)
-
-
--- ==========================================
--- LYRICS ENGINE & SONGS FOLDER SCANNER
--- ==========================================
-local function parseLRC(syncedText)
-    local lines = {}
-    for line in string.gmatch(syncedText, "[^\r\n]+") do
-        local min, sec, cent, text = string.match(line, "%[(%d%d):(%d%d)%.(%d%d)%](.*)")
-        if not min then
-            min, sec, cent, text = string.match(line, "%[(%d%d):(%d%d)%.(%d+)%](.*)")
+if hasHook then
+    local old_namecall = hookmetamethod(game, "__namecall", wrap(function(self, ...)
+        local method = hasGetNamecall and getnamecallmethod() or ""
+        if self and self.Name == "MainEvent" and method == "FireServer" then
+            local args = {...}
+            if blockedRemotes[tostring(args[1])] then return end
         end
-        if min and sec then
-            local totalSeconds = tonumber(min) * 60 + tonumber(sec) + (tonumber(cent) or 0) / 100
-            text = string.match(text, "^%s*(.-)%s*$")
-            table.insert(lines, {time = totalSeconds, text = text})
+        return old_namecall(self, ...)
+    end))
+
+    local old_index = hookmetamethod(game, "__index", wrap(function(self, key)
+        if not checkcaller() and self and typeof(self) == "Instance" and self:IsA("Humanoid") and key == "WalkSpeed" then
+            return 16
         end
+        return old_index(self, key)
+    end))
+
+    local old_newindex = hookmetamethod(game, "__newindex", wrap(function(self, key, value)
+        if not checkcaller() and self and typeof(self) == "Instance" and self:IsA("Humanoid") and key == "WalkSpeed" then
+            return
+        end
+        return old_newindex(self, key, value)
+    end))
+else
+    local mt = getrawmetatable and getrawmetatable(game)
+    if mt and setreadonly then
+        setreadonly(mt, false)
+        local old_nc = mt.__namecall
+        mt.__namecall = wrap(function(self, ...)
+            local method = hasGetNamecall and getnamecallmethod() or ""
+            if self and self.Name == "MainEvent" and method == "FireServer" then
+                local args = {...}
+                if blockedRemotes[tostring(args[1])] then return end
+            end
+            return old_nc(self, ...)
+        end)
+        setreadonly(mt, true)
     end
-    return lines
 end
 
-local function updateWorldLyrics(newLineText)
-    if newLineText == lastDisplayedLine then return end
-    lastDisplayedLine = newLineText
-    
-    local fadeOut = TweenService:Create(worldTextLabel, TweenInfo.new(0.15), {TextTransparency = 1})
-    fadeOut:Play()
-    fadeOut.Completed:Connect(function()
-        worldTextLabel.Text = newLineText
-        local fadeIn = TweenService:Create(worldTextLabel, TweenInfo.new(0.15), {TextTransparency = 0})
-        fadeIn:Play()
+-- [ AURORA DRAW ]
+local AuroraDraw = {}
+local FONTMAP = { [0]=Enum.Font.SourceSans, [1]=Enum.Font.Arial, [2]=Enum.Font.Roboto, [3]=Enum.Font.Code, [4]=Enum.Font.GothamBold, [5]=Enum.Font.Ubuntu }
+
+local function getGui()
+    if AuroraDraw._gui and AuroraDraw._gui.Parent then return AuroraDraw._gui end
+    local parent = (gethui and gethui()) or game:GetService("CoreGui")
+    local gui = Instance.new("ScreenGui")
+    gui.Name = "AuroraDrawCanvas"
+    gui.IgnoreGuiInset = true
+    gui.DisplayOrder = 999998
+    gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    gui.Parent = parent
+    AuroraDraw._gui = gui
+    return gui
+end
+
+local registry = {}
+local function track(o) registry[o] = true return o end
+local function untrack(o) registry[o] = nil end
+
+function AuroraDraw.clear()
+    for obj in pairs(registry) do pcall(function() obj:Remove() end) end
+    table.clear(registry)
+end
+
+local function makeObject(frame, defaults, apply)
+    local props = {}
+    for k, v in pairs(defaults) do props[k] = v end
+    local obj = { _frame = frame, _props = props, _apply = apply }
+    apply(props, frame)
+    return track(setmetatable(obj, {
+        __index = function(t, k)
+            if k == "Remove" or k == "Destroy" then
+                return function(self) untrack(self) pcall(function() self._frame:Destroy() end) end
+            end
+            return t._props[k]
+        end,
+        __newindex = function(t, k, v) t._props[k] = v t._apply(t._props, t._frame) end,
+    }))
+end
+
+local function paintEdge(f, a, b, p)
+    local d = b - a
+    local mid = (a + b) / 2
+    f.Size = UDim2.fromOffset(math.max(d.Magnitude, 1), math.max(p.Thickness, 1))
+    f.Position = UDim2.fromOffset(mid.X, mid.Y)
+    f.Rotation = math.deg(math.atan2(d.Y, d.X))
+    f.BackgroundColor3 = p.Color
+    f.BackgroundTransparency = 1 - p.Transparency
+    f.Visible = p.Visible
+    f.ZIndex = p.ZIndex
+end
+
+function AuroraDraw.Line(init)
+    local frame = Instance.new("Frame"); frame.Name="AD_Line"; frame.AnchorPoint=Vector2.new(0.5,0.5); frame.BorderSizePixel=0; frame.Parent=getGui()
+    local defaults = { Visible=false, From=Vector2.new(0,0), To=Vector2.new(0,0), Color=Color3.new(1,1,1), Thickness=1, Transparency=1, ZIndex=0 }
+    local o = makeObject(frame, defaults, function(p,f) paintEdge(f,p.From,p.To,p) end)
+    if init then for k,v in pairs(init) do o[k]=v end end
+    return o
+end
+
+function AuroraDraw.Square(init)
+    local frame = Instance.new("Frame"); frame.Name="AD_Square"; frame.BorderSizePixel=0
+    local stroke = Instance.new("UIStroke"); stroke.ApplyStrokeMode=Enum.ApplyStrokeMode.Border; stroke.Parent=frame; frame.Parent=getGui()
+    local defaults = { Visible=false, Position=Vector2.new(0,0), Size=Vector2.new(0,0), Color=Color3.new(1,1,1), Thickness=1, Transparency=1, Filled=false, ZIndex=0 }
+    local o = makeObject(frame, defaults, function(p,f)
+        f.Visible=p.Visible; f.Position=UDim2.fromOffset(p.Position.X,p.Position.Y); f.Size=UDim2.fromOffset(p.Size.X,p.Size.Y); f.ZIndex=p.ZIndex
+        f.BackgroundColor3=p.Color; f.BackgroundTransparency=p.Filled and (1-p.Transparency) or 1
+        local s=f:FindFirstChildOfClass("UIStroke"); s.Color=p.Color; s.Thickness=p.Thickness; s.Transparency=1-p.Transparency; s.Enabled=not p.Filled
     end)
+    if init then for k,v in pairs(init) do o[k]=v end end
+    return o
 end
 
-task.spawn(function()
-    while true do
-        if isSyncing && #parsedLyrics > 0 then
-            local currentTime = tick() - songStartTime
-            local activeLine = "♪ . . ."
-            
-            for _, line in ipairs(parsedLyrics) do
-                if line.time <= currentTime then
-                    activeLine = line.text
-                else
+function AuroraDraw.Circle(init)
+    local frame = Instance.new("Frame"); frame.Name="AD_Circle"; frame.AnchorPoint=Vector2.new(0.5,0.5); frame.BorderSizePixel=0
+    local corner = Instance.new("UICorner"); corner.CornerRadius=UDim.new(0.5,0); corner.Parent=frame
+    local stroke = Instance.new("UIStroke"); stroke.ApplyStrokeMode=Enum.ApplyStrokeMode.Border; stroke.Parent=frame; frame.Parent=getGui()
+    local defaults = { Visible=false, Position=Vector2.new(0,0), Radius=0, Color=Color3.new(1,1,1), Thickness=1, Transparency=1, Filled=false, ZIndex=0 }
+    local o = makeObject(frame, defaults, function(p,f)
+        f.Visible=p.Visible; f.Position=UDim2.fromOffset(p.Position.X,p.Position.Y); f.Size=UDim2.fromOffset(p.Radius*2,p.Radius*2); f.ZIndex=p.ZIndex
+        f.BackgroundColor3=p.Color; f.BackgroundTransparency=p.Filled and (1-p.Transparency) or 1
+        local s=f:FindFirstChildOfClass("UIStroke"); s.Color=p.Color; s.Thickness=p.Thickness; s.Transparency=1-p.Transparency; s.Enabled=not p.Filled
+    end)
+    if init then for k,v in pairs(init) do o[k]=v end end
+    return o
+end
+
+function AuroraDraw.Text(init)
+    local label = Instance.new("TextLabel"); label.Name="AD_Text"; label.BackgroundTransparency=1; label.AutomaticSize=Enum.AutomaticSize.XY
+    label.Size=UDim2.new(0,0,0,0); label.TextYAlignment=Enum.TextYAlignment.Top
+    local stroke = Instance.new("UIStroke"); stroke.Thickness=1; stroke.Enabled=false; stroke.Parent=label; label.Parent=getGui()
+    local defaults = { Visible=false, Text="", Position=Vector2.new(0,0), Size=14, Color=Color3.new(1,1,1), Center=false, Outline=false, OutlineColor=Color3.new(0,0,0), Transparency=1, Font=0, ZIndex=0 }
+    local o = makeObject(label, defaults, function(p,f)
+        f.Visible=p.Visible; f.Text=p.Text; f.TextSize=p.Size; f.TextColor3=p.Color; f.TextTransparency=1-p.Transparency
+        f.Position=UDim2.fromOffset(p.Position.X,p.Position.Y); f.TextXAlignment=p.Center and Enum.TextXAlignment.Center or Enum.TextXAlignment.Left
+        f.Font=(type(p.Font)=="number" and FONTMAP[p.Font]) or (typeof(p.Font)=="EnumItem" and p.Font) or Enum.Font.SourceSans; f.ZIndex=p.ZIndex
+        local s=f:FindFirstChildOfClass("UIStroke"); s.Enabled=p.Outline; s.Color=p.OutlineColor; s.Transparency=1-p.Transparency
+    end)
+    if init then for k,v in pairs(init) do o[k]=v end end
+    return o
+end
+
+-- [ LINORIA UI ]
+local repo = "https://raw.githubusercontent.com/pope12042/LinoriaLib/main/"
+local Library = loadstring(game:HttpGet(repo .. "Library.lua"))()
+local ThemeManager = loadstring(game:HttpGet(repo .. "addons/ThemeManager.lua"))()
+local SaveManager = loadstring(game:HttpGet(repo .. "addons/SaveManager.lua"))()
+local Options = Library.Options
+local Toggles = Library.Toggles
+
+local Window = Library:CreateWindow({ Title = "ProjectAurora | Da Hood", Center = true, AutoShow = true, Resizable = true, TabPadding = 8 })
+local Tabs = {
+    Main = Window:AddTab("Main"),
+    Visuals = Window:AddTab("Visuals"),
+    World = Window:AddTab("World"),
+    Misc = Window:AddTab("Misc"),
+    ["UI Settings"] = Window:AddTab("UI Settings"),
+}
+
+ThemeManager:SetLibrary(Library)
+SaveManager:SetLibrary(Library)
+SaveManager:IgnoreThemeSettings()
+SaveManager:SetIgnoreIndexes({ "MenuKeybind" })
+ThemeManager:SetFolder("ProjectAurora")
+SaveManager:SetFolder("ProjectAurora/Dahood")
+SaveManager:BuildConfigSection(Tabs["UI Settings"])
+ThemeManager:ApplyToTab(Tabs["UI Settings"])
+
+-- [ GUN HANDLER — DEFENSIVE SCAN ]
+local handler, oldFunc, silentAimReady = nil, nil, false
+do
+    local RS = game:GetService("ReplicatedStorage")
+    local target = nil
+
+    pcall(function()
+        target = RS:FindFirstChild("Modules") and RS.Modules:FindFirstChild("GunHandler")
+    end)
+
+    if not target then
+        pcall(function()
+            for _, inst in ipairs(RS:GetDescendants()) do
+                if inst.Name == "GunHandler" then
+                    target = inst
                     break
                 end
             end
-            
-            updateWorldLyrics(activeLine)
-        end
-        task.wait(0.1)
-    end
-end)
-
-local function sanitizeFileName(name)
-    local clean = string.gsub(name, "[%c%p%s]", "_")
-    return string.lower(clean)
-end
-
-local function playTrackAtIndex(index)
-    if #playlist == 0 then return end
-    if index > #playlist then index = 1 end
-    if index < 1 then index = #playlist end
-    currentIndex = index
-    
-    local track = playlist[currentIndex]
-    songTitleLabel.Text = track.songName
-    artistLabel.Text = track.artistName
-    miniTitle.Text = track.songName
-    parsedLyrics = track.lyrics
-    
-    if currentSoundInstance then
-        currentSoundInstance:Stop()
-        currentSoundInstance:Destroy()
-    end
-    
-    local assetId = getcustomasset(track.filePath)
-    currentSoundInstance = Instance.new("Sound")
-    currentSoundInstance.SoundId = assetId
-    currentSoundInstance.Volume = 1
-    currentSoundInstance.Parent = SoundService
-    currentSoundInstance:Play()
-    
-    songStartTime = tick()
-    isSyncing = true
-    playBtn.Text = "⏸"
-    miniPlay.Text = "⏸"
-end
-
--- Refresh Songs Folder Library UI List
-local function refreshLibraryUI()
-    for _, child in ipairs(libScroll:GetChildren()) do
-        if child:IsA("TextButton") then
-            child:Destroy()
-        end
-    end
-    
-    for i, track in ipairs(playlist) do
-        local songBtn = Instance.new("TextButton")
-        songBtn.Size = UDim2.new(1, 0, 0, 28)
-        songBtn.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
-        songBtn.Font = Enum.Font.Gotham
-        songBtn.Text = "  🎵 " .. track.songName .. " - " .. track.artistName
-        songBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-        songBtn.TextSize = 11
-        songBtn.TextXAlignment = Enum.TextXAlignment.Left
-        songBtn.Parent = libScroll
-        Instance.new("UICorner", songBtn).CornerRadius = UDim.new(0, 4)
-        
-        songBtn.MouseButton1Click:Connect(function()
-            playTrackAtIndex(i)
         end)
     end
+
+    if target then
+        local ok, mod = pcall(function() return require(target) end)
+        if ok and type(mod) == "table" and type(mod.getAim) == "function" then
+            handler = mod
+            oldFunc = mod.getAim
+            silentAimReady = true
+        end
+    end
 end
 
--- Scan "songs" folder and populate playlist on startup
-task.spawn(function()
-    if listfiles and isfolder and isfolder("songs") then
-        local files = listfiles("songs")
-        for _, filePath in ipairs(files) do
-            if string.sub(filePath, -4) == ".mp3" then
-                local fileName = string.match(filePath, "[^/]+$") or filePath
-                fileName = string.match(fileName, "[^\\]+$") or fileName
-                local baseName = string.sub(fileName, 1, -5)
-                
-                local artist = "Unknown"
-                local song = baseName
-                if string.find(baseName, "_") then
-                    local split = {}
-                    for part in string.gmatch(baseName, "([^_]+)") do
-                        table.insert(split, part)
-                    end
-                    if #split >= 2 then
-                        artist = split[1]
-                        table.remove(split, 1)
-                        song = table.concat(split, " ")
+-- [ SERVICES & DATA ]
+local cam = workspace.CurrentCamera
+local mouse = me:GetMouse()
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+
+local Hitsounds = {
+    ["Bubble"]="rbxassetid://6534947588",["Lazer"]="rbxassetid://130791043",["Pick"]="rbxassetid://1347140027",
+    ["Pop"]="rbxassetid://198598793",["Rust"]="rbxassetid://1255040462",["Sans"]="rbxassetid://3188795283",
+    ["Fart"]="rbxassetid://130833677",["Big"]="rbxassetid://5332005053",["Vine"]="rbxassetid://5332680810",
+    ["UwU"]="rbxassetid://8679659744",["Bruh"]="rbxassetid://4578740568",["Skeet"]="rbxassetid://5633695679",
+    ["Neverlose"]="rbxassetid://6534948092",["Fatality"]="rbxassetid://6534947869",["Bonk"]="rbxassetid://5766898159",
+    ["Minecraft"]="rbxassetid://5869422451",["Gamesense"]="rbxassetid://4817809188",["RIFK7"]="rbxassetid://9102080552",
+    ["Bamboo"]="rbxassetid://3769434519",["Crowbar"]="rbxassetid://546410481",["Weeb"]="rbxassetid://6442965016",
+    ["Beep"]="rbxassetid://8177256015",["Bambi"]="rbxassetid://8437203821",["Stone"]="rbxassetid://3581383808",
+    ["Old Fatality"]="rbxassetid://6607142036",["Click"]="rbxassetid://8053704437",["Ding"]="rbxassetid://7149255551",
+    ["Snow"]="rbxassetid://6455527632",["Laser"]="rbxassetid://7837461331",["Mario"]="rbxassetid://2815207981",
+    ["Steve"]="rbxassetid://4965083997",["Call of Duty"]="rbxassetid://5952120301",["Bat"]="rbxassetid://3333907347",
+    ["TF2 Critical"]="rbxassetid://137392628136734",["Saber"]="rbxassetid://8415678813",["Baimware"]="rbxassetid://3124331820",
+    ["Osu"]="rbxassetid://7149255551",["TF2"]="rbxassetid://138901307926331",["Slime"]="rbxassetid://6916371803",
+    ["Among Us"]="rbxassetid://5700183626",["One"]="rbxassetid://7380502345",["agpa"]="rbxassetid://132463144859699"
+}
+
+local Emotes = {
+    ["sleep"]="rbxassetid://10714360343",["floss"]="rbxassetid://10714340543",["hype"]="rbxassetid://10714369624",
+    ["china dance"]="rbxassetid://112134517351163",["aura idle"]="rbxassetid://131556235813350",["headless basketball"]="rbxassetid://71379317586292",
+    ["aura farming"]="rbxassetid://119737281881349",["sturdy"]="rbxassetid://95578613077512",["ramge"]="rbxassetid://104322051945322"
+}
+
+local Fonts = { ["SourceSans"]=0, ["Arial"]=1, ["Roboto"]=2, ["Code"]=3, ["GothamBold"]=4, ["Ubuntu"]=5 }
+
+-- [ UI ELEMENTS ]
+local MainLeft = Tabs.Main:AddLeftGroupbox("Aimbot")
+MainLeft:AddToggle("AimbotEnabled", { Text = "Enable Aimbot" })
+MainLeft:AddSlider("AimbotSens", { Text = "Sensitivity", Default = 0.5, Min = 0, Max = 1, Rounding = 2 })
+MainLeft:AddToggle("AimbotFOV", { Text = "Show FOV" })
+MainLeft:AddSlider("AimbotFOVRadius", { Text = "FOV Radius", Default = 100, Min = 10, Max = 500, Rounding = 0 })
+MainLeft:AddDropdown("AimbotPart", { Values = {"Head","HumanoidRootPart","Torso"}, Default = 1, Text = "Lock Part" })
+MainLeft:AddToggle("AimbotTeamCheck", { Text = "Team Check" })
+
+local MainRight = Tabs.Main:AddRightGroupbox("Silent Aim")
+MainRight:AddToggle("SilentEnabled", { Text = "Enable Silent Aim" })
+MainRight:AddSlider("SilentFOV", { Text = "Silent FOV", Default = 150, Min = 10, Max = 500, Rounding = 0 })
+MainRight:AddSlider("SilentHitChance", { Text = "Hit Chance %", Default = 100, Min = 0, Max = 100, Rounding = 0 })
+MainRight:AddDropdown("SilentPart", { Values = {"Head","HumanoidRootPart","Torso"}, Default = 1, Text = "Hit Part" })
+MainRight:AddToggle("SilentTeamCheck", { Text = "Team Check" })
+if not silentAimReady then
+    MainRight:AddLabel("WARNING: GunHandler not found, silent aim disabled", true)
+end
+
+local MainLeft2 = Tabs.Main:AddLeftGroupbox("Ragebot & Rapid")
+MainLeft2:AddToggle("RagebotEnabled", { Text = "Enable Ragebot" })
+MainLeft2:AddSlider("VoidTime", { Text = "Void Time", Default = 0.5, Min = 0, Max = 1, Rounding = 2 })
+MainLeft2:AddSlider("AttackTime", { Text = "Attack Time", Default = 0.5, Min = 0, Max = 1, Rounding = 2 })
+MainLeft2:AddDropdown("RagebotTextType", { Values = {"Ragebot Status","Ammo","Max Ammo"}, Multi = true, Text = "Status Text" })
+MainLeft2:AddDropdown("StatusFont", { Values = {"SourceSans","Arial","Roboto","Code","GothamBold","Ubuntu"}, Default = 1, Text = "Status Font" })
+MainLeft2:AddSlider("StatusSize", { Text = "Status Size", Default = 16, Min = 8, Max = 40, Rounding = 0 })
+MainLeft2:AddSlider("StatusX", { Text = "Status X", Default = 50, Min = 0, Max = 1000, Rounding = 0 })
+MainLeft2:AddSlider("StatusY", { Text = "Status Y", Default = 50, Min = 0, Max = 1000, Rounding = 0 })
+MainLeft2:AddLabel("Status Colors"):AddColorPicker("StatusColor1", { Default = Color3.new(1,0,0) }):AddColorPicker("StatusColor2", { Default = Color3.new(1,1,1) })
+MainLeft2:AddToggle("RapidFireEnabled", { Text = "Enable Rapid Fire" })
+MainLeft2:AddSlider("RapidCooldown", { Text = "Shoot Cooldown", Default = 0.1, Min = 0, Max = 1, Rounding = 3 })
+MainLeft2:AddToggle("NoWalkAnims", { Text = "No Walking Anims" })
+
+local VisLeft = Tabs.Visuals:AddLeftGroupbox("ESP Elements")
+VisLeft:AddToggle("ESPName", { Text = "Name" })
+VisLeft:AddToggle("ESPBox", { Text = "Box" })
+VisLeft:AddToggle("ESPHealth", { Text = "Health Bar" })
+VisLeft:AddToggle("ESPDistance", { Text = "Distance" })
+VisLeft:AddToggle("ESPTracers", { Text = "Tracers" })
+VisLeft:AddToggle("ESPTeamCheck", { Text = "Team Check" })
+
+local VisColors = Tabs.Visuals:AddRightGroupbox("ESP Gradients (3 Colors)")
+VisColors:AddLabel("Box"):AddColorPicker("BoxC1", {Default=Color3.new(1,0,0)}):AddColorPicker("BoxC2", {Default=Color3.new(0,1,0)}):AddColorPicker("BoxC3", {Default=Color3.new(0,0,1)})
+VisColors:AddLabel("Name"):AddColorPicker("NameC1", {Default=Color3.new(1,1,1)}):AddColorPicker("NameC2", {Default=Color3.new(1,1,1)}):AddColorPicker("NameC3", {Default=Color3.new(1,1,1)})
+VisColors:AddLabel("Distance"):AddColorPicker("DistC1", {Default=Color3.new(1,1,1)}):AddColorPicker("DistC2", {Default=Color3.new(1,1,1)}):AddColorPicker("DistC3", {Default=Color3.new(1,1,1)})
+VisColors:AddLabel("Tracers"):AddColorPicker("TracerC1", {Default=Color3.new(1,1,1)}):AddColorPicker("TracerC2", {Default=Color3.new(1,1,1)}):AddColorPicker("TracerC3", {Default=Color3.new(1,1,1)})
+
+local VisFOV = Tabs.Visuals:AddLeftGroupbox("FOV Settings")
+VisFOV:AddToggle("AimbotSpin", { Text = "Aimbot FOV Spin" })
+VisFOV:AddSlider("AimbotSpinSpeed", { Text = "Aimbot Spin Speed", Default = 1, Min = 0.1, Max = 10, Rounding = 1 })
+VisFOV:AddDropdown("AimbotFOVFollow", { Values = {"Mouse","Follow Gun Tip","Follow Target"}, Default = 1, Text = "Aimbot FOV Follow" })
+VisFOV:AddToggle("SilentSpin", { Text = "Silent FOV Spin" })
+VisFOV:AddSlider("SilentSpinSpeed", { Text = "Silent Spin Speed", Default = 1, Min = 0.1, Max = 10, Rounding = 1 })
+VisFOV:AddDropdown("SilentFOVFollow", { Values = {"Mouse","Follow Gun Tip","Follow Target"}, Default = 1, Text = "Silent FOV Follow" })
+VisFOV:AddLabel("FOV Fill Gradient"):AddColorPicker("FOVC1", {Default=Color3.new(1,0,0)}):AddColorPicker("FOVC2", {Default=Color3.new(0,1,0)}):AddColorPicker("FOVC3", {Default=Color3.new(0,0,1)})
+
+local VisChams = Tabs.Visuals:AddRightGroupbox("Chams & Positions")
+VisChams:AddToggle("GunChams", { Text = "Gun Chams" })
+VisChams:AddLabel("Gun Filled"):AddColorPicker("GunChamFill", {Default=Color3.new(1,0,1)})
+VisChams:AddLabel("Gun Outline"):AddColorPicker("GunChamOut", {Default=Color3.new(1,1,1)})
+VisChams:AddToggle("ShowServerPos", { Text = "Show Server Position" })
+VisChams:AddLabel("Server Pos Color"):AddColorPicker("ServerPosColor", {Default=Color3.new(1,0,0)})
+
+local WorldLeft = Tabs.World:AddLeftGroupbox("Lighting")
+WorldLeft:AddToggle("ColorCorrection", { Text = "Color Correction" })
+WorldLeft:AddToggle("Bloom", { Text = "Bloom" })
+WorldLeft:AddToggle("FogEnabled", { Text = "Enable Fog" })
+WorldLeft:AddSlider("FogDistance", { Text = "Fog End", Default = 1000, Min = 100, Max = 5000, Rounding = 0 })
+WorldLeft:AddLabel("Fog Color"):AddColorPicker("FogColor", {Default=Color3.new(0.5,0.5,0.5)})
+
+local WorldRight = Tabs.World:AddRightGroupbox("Effects")
+WorldRight:AddToggle("JumpCircles", { Text = "Jump Circles" })
+WorldRight:AddLabel("Circle Color"):AddColorPicker("JumpCircleColor", {Default=Color3.new(1,1,1)})
+WorldRight:AddSlider("CircleRadius", { Text = "Max Radius", Default = 50, Min = 10, Max = 200, Rounding = 0 })
+
+local MiscLeft = Tabs.Misc:AddLeftGroupbox("Player")
+MiscLeft:AddSlider("SpeedChanger", { Text = "WalkSpeed", Default = 16, Min = 16, Max = 500, Rounding = 0 })
+MiscLeft:AddSlider("JumpPower", { Text = "JumpPower", Default = 50, Min = 50, Max = 500, Rounding = 0 })
+
+local MiscRight = Tabs.Misc:AddRightGroupbox("Hit Sounds & Notifs")
+local soundValues = {}
+for k in pairs(Hitsounds) do table.insert(soundValues, k) end
+table.sort(soundValues)
+MiscRight:AddDropdown("HitSound", { Values = soundValues, Default = 1, Text = "Hit Sound" })
+MiscRight:AddSlider("HitSoundVol", { Text = "Volume", Default = 1, Min = 0, Max = 10, Rounding = 1 })
+MiscRight:AddToggle("HitNotifs", { Text = "Hit Notifications" })
+MiscRight:AddInput("CustomHitText", { Text = "Custom Hit Text", Default = "{plr} hit {part} for {dmg}", Finished = true })
+MiscRight:AddToggle("HitTextEnable", { Text = "Hit Text (3D)" })
+MiscRight:AddDropdown("HitFont", { Values = {"SourceSans","Arial","Roboto","Code","GothamBold","Ubuntu"}, Default = 1, Text = "Hit Font" })
+MiscRight:AddSlider("HitTextSize", { Text = "Hit Text Max Size", Default = 30, Min = 10, Max = 60, Rounding = 0 })
+MiscRight:AddLabel("Hit Text Gradient"):AddColorPicker("HitC1", {Default=Color3.new(1,0,0)}):AddColorPicker("HitC2", {Default=Color3.new(1,1,1)})
+
+local MiscLeft2 = Tabs.Misc:AddLeftGroupbox("Auras & Emotes")
+MiscLeft2:AddDropdown("Auras", { Values = {"None","China Hat"}, Default = 1, Text = "Auras" })
+MiscLeft2:AddLabel("China Hat Color"):AddColorPicker("ChinaHatColor", {Default=Color3.new(1,0,0)})
+local emoteValues = {"None"}
+for k in pairs(Emotes) do table.insert(emoteValues, k) end
+table.insert(emoteValues, "Custom")
+MiscLeft2:AddDropdown("EmotePlayer", { Values = emoteValues, Default = 1, Text = "Emote" })
+MiscLeft2:AddToggle("AllowEmoteWalk", { Text = "Allow Emote While Walking" })
+
+-- [ RUNTIME OBJECTS ]
+local espObjects = {}
+local serverPosPart = Instance.new("Part")
+serverPosPart.Anchored = true
+serverPosPart.CanCollide = false
+serverPosPart.Transparency = 1
+serverPosPart.Size = Vector3.new(2,5,1)
+serverPosPart.Material = Enum.Material.Neon
+serverPosPart.Parent = workspace
+
+local aimbotFOVCircle = AuroraDraw.Circle({Filled = true, Transparency = 0.8, Thickness = 2})
+local silentFOVCircle = AuroraDraw.Circle({Filled = true, Transparency = 0.8, Thickness = 2})
+local statusText = AuroraDraw.Text({Outline = true, Transparency = 0})
+local statusGrad = Instance.new("UIGradient")
+statusGrad.Rotation = 90
+statusGrad.Parent = statusText._frame
+
+local chinaHat = Instance.new("Part")
+chinaHat.Shape = Enum.PartType.Cylinder
+chinaHat.Material = Enum.Material.Neon
+chinaHat.Transparency = 1
+chinaHat.Size = Vector3.new(0.2, 2, 2)
+chinaHat.CanCollide = false
+chinaHat.Anchored = true
+chinaHat.Parent = workspace
+local chinaHatWeld = Instance.new("WeldConstraint")
+chinaHatWeld.Part0 = chinaHat
+chinaHatWeld.Parent = chinaHat
+
+-- [ HELPERS ]
+local function applyGradient(obj, c1, c2, c3)
+    if not obj or not obj._frame then return end
+    local grad = obj._frame:FindFirstChildOfClass("UIGradient")
+    if not grad then
+        grad = Instance.new("UIGradient")
+        grad.Rotation = 90
+        grad.Parent = obj._frame
+    end
+    grad.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, c1),
+        ColorSequenceKeypoint.new(0.5, c2),
+        ColorSequenceKeypoint.new(1, c3)
+    })
+end
+
+local function getClosestAim(partName, teamCheck, fov)
+    local mousePos = Vector2.new(mouse.X, mouse.Y)
+    local best, bestDist = nil, fov or 1e9
+    for _, v in pairs(plrs:GetPlayers()) do
+        if v ~= me and v.Character and v.Character:FindFirstChild("Humanoid") and v.Character.Humanoid.Health > 0 then
+            if not (teamCheck and v.Team == me.Team) then
+                local part = v.Character:FindFirstChild(partName) or v.Character:FindFirstChild("HumanoidRootPart")
+                if part then
+                    local screenPos, onScreen = cam:WorldToScreenPoint(part.Position)
+                    if onScreen then
+                        local dist = (Vector2.new(screenPos.X, screenPos.Y) - mousePos).Magnitude
+                        if dist < bestDist then
+                            bestDist = dist
+                            best = part
+                        end
                     end
                 end
-                
-                -- Fetch lyrics from LRCLIB for each file in folder
-                local queryUrl = "https://lrclib.net/api/get?artist_name=" .. HttpService:UrlEncode(artist) .. "&track_name=" .. HttpService:UrlEncode(song)
-                local success, res = pcall(function()
-                    return request({ Url = queryUrl, Method = "GET" })
+            end
+        end
+    end
+    return best
+end
+
+-- [ SILENT AIM HOOK ]
+if silentAimReady and handler and oldFunc then
+    handler.getAim = function(origin, maxDist)
+        if Toggles.SilentEnabled and Toggles.SilentEnabled.Value then
+            if math.random(1, 100) <= Options.SilentHitChance.Value then
+                local target = getClosestAim(Options.SilentPart.Value, Toggles.SilentTeamCheck.Value, Options.SilentFOV.Value)
+                if target then
+                    return (target.Position - origin).Unit, math.min((target.Position - origin).Magnitude, maxDist or 200)
+                end
+            end
+        end
+        return oldFunc(origin, maxDist)
+    end
+end
+
+-- [ RAPID FIRE ]
+getgenv().shooting = false
+UIS.InputBegan:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseButton1 and Toggles.RapidFireEnabled.Value then
+        local char = me.Character
+        if char then
+            local weapon = nil
+            for _, obj in next, char:GetChildren() do
+                if obj:IsA("Tool") and obj:FindFirstChild("Ammo") then weapon = obj break end
+            end
+            if weapon and not getgenv().shooting then
+                getgenv().shooting = true
+                task.spawn(function()
+                    while getgenv().shooting do
+                        pcall(function() weapon:Activate() end)
+                        task.wait(Options.RapidCooldown.Value)
+                    end
                 end)
-                local lrcLines = {}
-                if success && res && res.StatusCode == 200 then
-                    local data = HttpService:JSONDecode(res.Body)
-                    if data && data.syncedLyrics then
-                        lrcLines = parseLRC(data.syncedLyrics)
-                    end
+            end
+        end
+    end
+end)
+UIS.InputEnded:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+        getgenv().shooting = false
+    end
+end)
+
+-- [ RAGEBOT LOOP ]
+task.spawn(function()
+    while task.wait(0.1) do
+        if Toggles.RagebotEnabled.Value and me.Character and me.Character:FindFirstChild("HumanoidRootPart") then
+            local root = me.Character.HumanoidRootPart
+            local realCF = root.CFrame
+            root.CFrame = CFrame.new(0, -500, 0)
+            task.wait(Options.VoidTime.Value)
+            if root and root.Parent then root.CFrame = realCF end
+            local tool = me.Character and me.Character:FindFirstChildWhichIsA("Tool")
+            if tool then pcall(function() tool:Activate() end) end
+            task.wait(Options.AttackTime.Value)
+        end
+    end
+end)
+
+-- [ RENDER LOOP ]
+local spinAngle = 0
+RunService.RenderStepped:Connect(function(dt)
+    spinAngle = spinAngle + dt
+
+    -- server pos
+    if me.Character and me.Character:FindFirstChild("HumanoidRootPart") then
+        serverPosPart.CFrame = me.Character.HumanoidRootPart.CFrame
+        serverPosPart.Color = Options.ServerPosColor.Value
+        serverPosPart.Transparency = Toggles.ShowServerPos and Toggles.ShowServerPos.Value and 0.5 or 1
+    end
+
+    -- gun chams
+    if me.Character then
+        for _, tool in pairs(me.Character:GetChildren()) do
+            if tool:IsA("Tool") then
+                local hl = tool:FindFirstChildOfClass("Highlight")
+                if Toggles.GunChams.Value then
+                    if not hl then hl = Instance.new("Highlight"); hl.Parent = tool end
+                    hl.FillColor = Options.GunChamFill.Value
+                    hl.OutlineColor = Options.GunChamOut.Value
+                    hl.Enabled = true
+                elseif hl then
+                    hl.Enabled = false
                 end
-                
-                table.insert(playlist, {
-                    songName = song,
-                    artistName = artist,
-                    filePath = filePath,
-                    lyrics = lrcLines
-                })
             end
         end
-        refreshLibraryUI()
     end
-end)
 
--- Load New Track Button
-loadBtn.MouseButton1Click:Connect(function()
-    local url = urlInput.Text
-    local sName = songInput.Text
-    local aName = artistInput.Text
-    
-    if url == "" || sName == "" then return end
-    loadBtn.Text = "Loading..."
-    
-    task.spawn(function()
-        local queryUrl = "https://lrclib.net/api/get?artist_name=" .. HttpService:UrlEncode(aName) .. "&track_name=" .. HttpService:UrlEncode(sName)
-        local success, res = pcall(function()
-            return request({ Url = queryUrl, Method = "GET" })
-        end)
-        
-        local lrcLines = {}
-        if success && res && res.StatusCode == 200 then
-            local data = HttpService:JSONDecode(res.Body)
-            if data && data.syncedLyrics then
-                lrcLines = parseLRC(data.syncedLyrics)
+    -- china hat
+    if me.Character and me.Character:FindFirstChild("Head") then
+        chinaHatWeld.Part1 = me.Character.Head
+        chinaHat.CFrame = me.Character.Head.CFrame * CFrame.Angles(0,0,math.rad(90)) * CFrame.new(0,0.5,0)
+        chinaHat.Color = Options.ChinaHatColor.Value
+        chinaHat.Transparency = Options.Auras.Value == "China Hat" and 0.5 or 1
+    end
+
+    -- no walk anims
+    if Toggles.NoWalkAnims.Value and me.Character and me.Character:FindFirstChild("Humanoid") then
+        local anim = me.Character.Humanoid:FindFirstChild("Animator")
+        if anim then
+            for _, track in pairs(anim:GetPlayingAnimationTracks()) do
+                if track.Animation and track.Animation.Name:lower():find("walk") then track:Stop() end
             end
         end
-        
-        local safeName = sanitizeFileName(aName .. "_" .. sName) .. ".mp3"
-        local filePath = "songs/" .. safeName
-        
-        if not isfile(filePath) then
-            local dlSuccess, dlRes = pcall(function()
-                return request({ Url = url, Method = "GET" })
-            end)
-            if dlSuccess && dlRes && dlRes.StatusCode == 200 then
-                writefile(filePath, dlRes.Body)
-            end
-        end
-        
-        table.insert(playlist, {
-            songName = sName,
-            artistName = aName,
-            filePath = filePath,
-            lyrics = lrcLines
-        })
-        
-        refreshLibraryUI()
-        loadBtn.Text = "Add & Play"
-        playTrackAtIndex(#playlist)
-    end)
-end)
+    end
 
--- Playback Controls Hookups
-local function togglePlay()
-    if currentSoundInstance then
-        if currentSoundInstance.IsPlaying then
-            currentSoundInstance:Pause()
-            isSyncing = false
-            playBtn.Text = "▶"
-            miniPlay.Text = "▶"
+    -- speed / jump
+    if me.Character and me.Character:FindFirstChild("Humanoid") then
+        me.Character.Humanoid.WalkSpeed = Options.SpeedChanger.Value
+        me.Character.Humanoid.JumpPower = Options.JumpPower.Value
+    end
+
+    -- FOV circles
+    local function updateFOV(circle, toggle, radius, spin, spinSpeed, followMode)
+        if toggle.Value then
+            circle.Visible = true
+            circle.Radius = radius.Value
+            applyGradient(circle, Options.FOVC1.Value, Options.FOVC2.Value, Options.FOVC3.Value)
+            local pos = Vector2.new(mouse.X, mouse.Y)
+            if followMode.Value == "Follow Gun Tip" and me.Character then
+                local tool = me.Character:FindFirstChildWhichIsA("Tool")
+                if tool and tool:FindFirstChild("Muzzle") then
+                    local p, vis = cam:WorldToScreenPoint(tool.Muzzle.Position)
+                    if vis then pos = Vector2.new(p.X, p.Y) end
+                end
+            elseif followMode.Value == "Follow Target" then
+                local target = getClosestAim("Head", false, 1000)
+                if target then
+                    local p, vis = cam:WorldToScreenPoint(target.Position)
+                    if vis then pos = Vector2.new(p.X, p.Y) end
+                end
+            end
+            circle.Position = pos
+            if spin.Value then circle._frame.Rotation = spinAngle * spinSpeed.Value * 50 end
         else
-            currentSoundInstance:Resume()
-            isSyncing = true
-            playBtn.Text = "⏸"
-            miniPlay.Text = "⏸"
+            circle.Visible = false
         end
     end
+    updateFOV(aimbotFOVCircle, Toggles.AimbotFOV, Options.AimbotFOVRadius, Toggles.AimbotSpin, Options.AimbotSpinSpeed, Options.AimbotFOVFollow)
+    updateFOV(silentFOVCircle, Toggles.SilentEnabled, Options.SilentFOV, Toggles.SilentSpin, Options.SilentSpinSpeed, Options.SilentFOVFollow)
+
+    -- ESP
+    for _, plr in pairs(plrs:GetPlayers()) do
+        if plr ~= me and plr.Character then
+            local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
+            local hum = plr.Character:FindFirstChild("Humanoid")
+            if hrp and hum and hum.Health > 0 then
+                local screenPos, onScreen = cam:WorldToScreenPoint(hrp.Position)
+                if not espObjects[plr.Name] then
+                    espObjects[plr.Name] = {
+                        Box = AuroraDraw.Square({Thickness=1}),
+                        Name = AuroraDraw.Text({Size=14, Center=true, Outline=true}),
+                        Dist = AuroraDraw.Text({Size=12, Center=true, Outline=true}),
+                        Tracer = AuroraDraw.Line({Thickness=1})
+                    }
+                    applyGradient(espObjects[plr.Name].Box, Options.BoxC1.Value, Options.BoxC2.Value, Options.BoxC3.Value)
+                    applyGradient(espObjects[plr.Name].Name, Options.NameC1.Value, Options.NameC2.Value, Options.NameC3.Value)
+                    applyGradient(espObjects[plr.Name].Dist, Options.DistC1.Value, Options.DistC2.Value, Options.DistC3.Value)
+                    applyGradient(espObjects[plr.Name].Tracer, Options.TracerC1.Value, Options.TracerC2.Value, Options.TracerC3.Value)
+                end
+                local objs = espObjects[plr.Name]
+                local teamCheck = Toggles.ESPTeamCheck and Toggles.ESPTeamCheck.Value and plr.Team == me.Team
+                if onScreen and not teamCheck then
+                    local top = cam:WorldToScreenPoint(hrp.Position + Vector3.new(0,3,0))
+                    local bot = cam:WorldToScreenPoint(hrp.Position - Vector3.new(0,3,0))
+                    local height = math.abs(top.Y - bot.Y)
+                    local width = height * 0.6
+                    objs.Box.Visible = Toggles.ESPBox.Value
+                    objs.Box.Position = Vector2.new(screenPos.X - width/2, screenPos.Y - height/2)
+                    objs.Box.Size = Vector2.new(width, height)
+                    objs.Name.Visible = Toggles.ESPName.Value
+                    objs.Name.Text = plr.Name
+                    objs.Name.Position = Vector2.new(screenPos.X, screenPos.Y - height/2 - 15)
+                    objs.Dist.Visible = Toggles.ESPDistance.Value
+                    objs.Dist.Text = math.floor((hrp.Position - cam.CFrame.Position).Magnitude) .. "m"
+                    objs.Dist.Position = Vector2.new(screenPos.X, screenPos.Y + height/2 + 5)
+                    objs.Tracer.Visible = Toggles.ESPTracers.Value
+                    objs.Tracer.From = Vector2.new(cam.ViewportSize.X/2, cam.ViewportSize.Y)
+                    objs.Tracer.To = Vector2.new(screenPos.X, screenPos.Y)
+                else
+                    for _, obj in pairs(objs) do obj.Visible = false end
+                end
+            elseif espObjects[plr.Name] then
+                for _, obj in pairs(espObjects[plr.Name]) do obj.Visible = false end
+            end
+        elseif espObjects[plr.Name] then
+            for _, obj in pairs(espObjects[plr.Name]) do obj.Visible = false end
+        end
+    end
+
+    -- status text
+    local textTypes = Options.RagebotTextType.Value or {}
+    if Toggles.RagebotEnabled.Value or textTypes["Ragebot Status"] or textTypes["Ammo"] then
+        statusText.Visible = true
+        statusText.Position = Vector2.new(Options.StatusX.Value, Options.StatusY.Value)
+        statusText.Size = Options.StatusSize.Value
+        statusText.Font = Fonts[Options.StatusFont.Value] or 0
+        statusGrad.Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Options.StatusColor1.Value),
+            ColorSequenceKeypoint.new(1, Options.StatusColor2.Value)
+        })
+        local txt = ""
+        if textTypes["Ragebot Status"] then
+            txt = Toggles.RagebotEnabled.Value and "void : spamming..." or "ragebot : void"
+        end
+        local tool = me.Character and me.Character:FindFirstChildWhichIsA("Tool")
+        if tool and textTypes["Ammo"] then
+            local ammo = tool:FindFirstChild("Ammo") or tool:FindFirstChild("Clip")
+            local maxAmmo = tool:FindFirstChild("MaxAmmo") or tool:FindFirstChild("ClipSize")
+            if ammo then
+                local aStr = tostring(ammo.Value)
+                if textTypes["Max Ammo"] and maxAmmo then aStr = aStr .. "/" .. tostring(maxAmmo.Value) end
+                txt = txt .. "\n" .. aStr
+            end
+        end
+        statusText.Text = txt
+    else
+        statusText.Visible = false
+    end
+end)
+
+-- [ LIGHTING ]
+local Lighting = game:GetService("Lighting")
+RunService.Heartbeat:Connect(function()
+    if Toggles.ColorCorrection.Value then
+        local cc = Lighting:FindFirstChild("AuroraCC") or Instance.new("ColorCorrectionEffect", Lighting)
+        cc.Name = "AuroraCC"; cc.Enabled = true
+    else
+        local cc = Lighting:FindFirstChild("AuroraCC"); if cc then cc.Enabled = false end
+    end
+    if Toggles.Bloom.Value then
+        local bl = Lighting:FindFirstChild("AuroraBloom") or Instance.new("BloomEffect", Lighting)
+        bl.Name = "AuroraBloom"; bl.Enabled = true
+    else
+        local bl = Lighting:FindFirstChild("AuroraBloom"); if bl then bl.Enabled = false end
+    end
+    if Toggles.FogEnabled.Value then
+        Lighting.FogEnd = Options.FogDistance.Value
+        Lighting.FogColor = Options.FogColor.Value
+        Lighting.FogStart = 0
+    else
+        Lighting.FogEnd = 100000
+    end
+end)
+
+-- [ HIT SOUNDS ]
+UIS.InputBegan:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+        if Toggles.SilentEnabled.Value or Toggles.AimbotEnabled.Value then
+            local target = getClosestAim(Options.SilentPart.Value, Toggles.SilentTeamCheck.Value, Options.SilentFOV.Value)
+            if target then
+                task.delay(0.1, function()
+                    if target and target.Parent then
+                        local plr = target.Parent
+                        if Options.HitSound.Value then
+                            local sound = Instance.new("Sound")
+                            sound.SoundId = Hitsounds[Options.HitSound.Value] or Options.HitSound.Value
+                            sound.Volume = Options.HitSoundVol.Value
+                            sound.Parent = workspace.CurrentCamera
+                            sound:Play()
+                            game:GetService("Debris"):AddItem(sound, 2)
+                        end
+                        if Toggles.HitNotifs.Value then
+                            local text = Options.CustomHitText.Value
+                                :gsub("{plr}", plr.Name)
+                                :gsub("{part}", target.Name)
+                                :gsub("{dmg}", "25")
+                            Library:Notify(text, 3)
+                        end
+                    end
+                end)
+            end
+        end
+    end
+end)
+
+-- [ JUMP CIRCLES ]
+UIS.JumpRequest:Connect(function()
+    if Toggles.JumpCircles.Value and me.Character and me.Character:FindFirstChild("HumanoidRootPart") then
+        local circle = AuroraDraw.Circle({Thickness = 2, Color = Options.JumpCircleColor.Value, Transparency = 0})
+        local pos = me.Character.HumanoidRootPart.Position
+        task.spawn(function()
+            for i = 1, 20 do
+                local p, vis = cam:WorldToScreenPoint(pos)
+                if vis then
+                    circle.Position = Vector2.new(p.X, p.Y)
+                    circle.Radius = Options.CircleRadius.Value * (i / 20)
+                    circle.Transparency = (i / 20)
+                end
+                task.wait(0.02)
+            end
+            if circle and circle.Remove then circle:Remove() end
+        end)
+    end
+end)
+
+Library:Notify("ProjectAurora clean build loaded.", 5)
+if not silentAimReady then
+    Library:Notify("GunHandler not found — silent aim disabled.", 5)
 end
-
-prevBtn.MouseButton1Click:Connect(function() playTrackAtIndex(currentIndex - 1) end)
-nextBtn.MouseButton1Click:Connect(function() playTrackAtIndex(currentIndex + 1) end)
-playBtn.MouseButton1Click:Connect(togglePlay)
-
-miniPrev.MouseButton1Click:Connect(function() playTrackAtIndex(currentIndex - 1) end)
-miniNext.MouseButton1Click:Connect(function() playTrackAtIndex(currentIndex + 1) end)
-miniPlay.MouseButton1Click:Connect(togglePlay)
