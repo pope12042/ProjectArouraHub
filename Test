@@ -854,60 +854,115 @@ local icon = Instance.new("ImageLabel"); icon.BackgroundTransparency = 1; icon.I
 makeDraggable(GrabBtn); GrabBtn.MouseButton1Click:Connect(function() task.spawn(grabGunSequence) end)
 end
 local function destroyGrabGui() if GrabGui then GrabGui:Destroy(); GrabGui = nil; GrabBtn = nil end end
---[[ UNIFIED NAMECALL HOOK — v7.6 wallbang + tracers only ]]
-local originalNamecall = nil; local namecallInstalled = false
+--[[ UNIFIED NAMECALL HOOK — v7.6 wallbang + tracers, flattened ]]
+local originalNamecall = nil
+local namecallInstalled = false
+local function rewriteWallbangArgs(method, selfName, args, targetPos)
+local shootCF, hitCF, fakeOrigin = getBulletTPArgs(targetPos)
+if method == "FireServer" then
+if selfName == "ThrowReplicate" and type(args[1]) == "table" then
+args[1].target = targetPos
+return true
+end
+if selfName == "ShootReplicate" then
+if type(args[1]) == "table" then
+args[1].hitInstance = wallbangTarget
+args[1].hitPos = targetPos
+args[1].to = targetPos
+args[1].isCharacterHit = true
+args[1].origin = fakeOrigin
+args[1].from = fakeOrigin
+if args[1].segments and type(args[1].segments) == "table" and #args[1].segments > 0 then
+local lastSegment = args[1].segments[#args[1].segments]
+lastSegment.hitInstance = wallbangTarget
+lastSegment.hitPos = targetPos
+lastSegment.isCharacterHit = true
+lastSegment.origin = fakeOrigin
+lastSegment.from = fakeOrigin
+end
+else
+args[1] = shootCF
+if #args >= 2 then args[2] = hitCF end
+end
+return true
+end
+if selfName == "Shoot" then
+args[1] = shootCF
+if #args >= 2 then args[2] = hitCF end
+return true
+end
+else
+if selfName == "SpawnKnife" and type(args[1]) == "table" then
+args[1].target = targetPos
+return true
+end
+if selfName == "SpawnBullet" then
+if type(args[1]) == "table" then
+args[1].hitInstance = wallbangTarget
+args[1].hitPos = targetPos
+args[1].to = targetPos
+args[1].isCharacterHit = true
+args[1].origin = fakeOrigin
+args[1].from = fakeOrigin
+if args[1].segments and type(args[1].segments) == "table" and #args[1].segments > 0 then
+local lastSegment = args[1].segments[#args[1].segments]
+lastSegment.hitInstance = wallbangTarget
+lastSegment.hitPos = targetPos
+lastSegment.isCharacterHit = true
+lastSegment.origin = fakeOrigin
+lastSegment.from = fakeOrigin
+end
+else
+args[1] = shootCF
+if #args >= 2 then args[2] = hitCF end
+end
+return true
+end
+end
+return false
+end
 local function installUnifiedNamecall()
 if namecallInstalled then return end
-local mt = getrawmetatable(game); setreadonly(mt, false)
+local mt = getrawmetatable(game)
+setreadonly(mt, false)
 originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-local method = getnamecallmethod(); local args = {...}
+local method = getnamecallmethod()
+local args = {...}
 if (method == "FireServer" or method == "Fire") and not checkcaller() then
 if WallbangEnabled and wallbangTarget then
-local targetPos = wallbangTarget.Position; local shootCF, hitCF, fakeOrigin = getBulletTPArgs(targetPos)
-if method == "FireServer" then
-if self.Name == "ThrowReplicate" and type(args[1]) == "table" then args[1].target = targetPos; return originalNamecall(self, unpack(args))
-elseif self.Name == "ShootReplicate" then
-if type(args[1]) == "table" then
-args[1].hitInstance = wallbangTarget; args[1].hitPos = targetPos; args[1].to = targetPos; args[1].isCharacterHit = true
-args[1].origin = fakeOrigin; args[1].from = fakeOrigin
-if args[1].segments and type(args[1].segments) == "table" and #args[1].segments > 0 then
-local lastSegment = args[1].segments[#args[1].segments]
-lastSegment.hitInstance = wallbangTarget; lastSegment.hitPos = targetPos; lastSegment.isCharacterHit = true
-lastSegment.origin = fakeOrigin; lastSegment.from = fakeOrigin
-end
-else args[1] = shootCF; if #args >= 2 then args[2] = hitCF end end
+local okPos, targetPos = pcall(function() return wallbangTarget.Position end)
+if okPos and targetPos and wallbangTarget.Parent then
+if rewriteWallbangArgs(method, self.Name, args, targetPos) then
 return originalNamecall(self, unpack(args))
-elseif self.Name == "Shoot" then args[1] = shootCF; if #args >= 2 then args[2] = hitCF end; return originalNamecall(self, unpack(args)) end
-elseif method == "Fire" then
-if self.Name == "SpawnKnife" and type(args[1]) == "table" then args[1].target = targetPos; return originalNamecall(self, unpack(args))
-elseif self.Name == "SpawnBullet" then
-if type(args[1]) == "table" then
-args[1].hitInstance = wallbangTarget; args[1].hitPos = targetPos; args[1].to = targetPos; args[1].isCharacterHit = true
-args[1].origin = fakeOrigin; args[1].from = fakeOrigin
-if args[1].segments and type(args[1].segments) == "table" and #args[1].segments > 0 then
-local lastSegment = args[1].segments[#args[1].segments]
-lastSegment.hitInstance = wallbangTarget; lastSegment.hitPos = targetPos; lastSegment.isCharacterHit = true
-lastSegment.origin = fakeOrigin; lastSegment.from = fakeOrigin
 end
-else args[1] = shootCF; if #args >= 2 then args[2] = hitCF end end
-return originalNamecall(self, unpack(args))
+end
 end
 end
 end
 if BulletTracersEnabled and (self.Name == "Shoot" or self.Name == "Fire") then
 local char = LocalPlayer.Character
 if char then
-local rightHand = char:FindFirstChild("RightHand"); local gun = char:FindFirstChildOfClass("Tool")
+local rightHand = char:FindFirstChild("RightHand")
+local gun = char:FindFirstChildOfClass("Tool")
 if rightHand and gun then
-local fromPos = rightHand.Position; local toPos = nil
-if type(args[2]) == "userdata" and args[2].Position then toPos = args[2].Position elseif type(args[1]) == "userdata" and args[1].Position then toPos = args[1].Position end
-if toPos then task.spawn(function() createBulletTracer(fromPos, toPos) end) end
+local fromPos = rightHand.Position
+local toPos = nil
+if type(args[2]) == "userdata" and args[2].Position then
+toPos = args[2].Position
+elseif type(args[1]) == "userdata" and args[1].Position then
+toPos = args[1].Position
+end
+if toPos then
+task.spawn(function() createBulletTracer(fromPos, toPos) end)
+end
+end
 end
 end
 end
 return originalNamecall(self, ...)
 end))
-setreadonly(mt, true); namecallInstalled = true
+setreadonly(mt, true)
+namecallInstalled = true
 end
 installUnifiedNamecall()
 local function wallbangScan()
